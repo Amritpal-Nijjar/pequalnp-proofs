@@ -1,4 +1,6 @@
-import PEqualNP.Defs
+import Mathlib.Tactic.IntervalCases
+import PEqualNP.Defs.NestedCoverCircuit
+import PEqualNP.Defs.Represents
 
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
@@ -1140,11 +1142,27 @@ def node (f : Nat → List W → Bool) (d : Bool) (l m g e n z : Nat) (v : List 
 def prd (t : Nat) (h : Nat → Bool) : Bool := Nat.rec (motive := fun _ => Bool) false (fun s _ => h s) t
 def cv (d : Bool) (l : Nat) (v : List W) (b : Bool) : Bool :=
   Bool.rec (motive := fun _ => Bool) (Bool.rec (motive := fun _ => Bool) false b (Nat.beq (cov d l v) l)) b d
+def signedBits (l s : ℕ) (plus : Bool) : ℕ :=
+  bif plus then sp false l s else Nat.xor (sp true l s) (sp false l s)
+
+def tryDirection (l rest : ℕ) (k : ℕ → Bool) (seen : ℕ) : Bool :=
+  st seen fun c => Nat.beq c l || (Nat.beq (Nat.lor c rest) l && k c)
+
+def signsSearch (l : ℕ) (v : List W) : ℕ → Bool :=
+  List.rec (motive := fun _ => ℕ → Bool) (fun c => Nat.beq c l)
+    (fun w r k c => st (cov true l r) fun rest =>
+      tryDirection l rest k (Nat.lor c (signedBits l w.s true)) ||
+      tryDirection l rest k (Nat.lor c (signedBits l w.s false))) v
+
+def signsBad (d : Bool) (l o : ℕ) (v : List W) : Bool :=
+  (d && !(signsSearch l v 0)) || rect d l o v []
+
+
 def rawTst (d : Bool) (l e : Nat) (v : List W) (F : Nat → Bool) : Bool :=
   (fun n => Bool.rec (motive := fun _ => Bool)
     (Bool.rec (motive := fun _ => Bool) (F 0) (Bool.rec (motive := fun _ => Bool) (Bool.rec (motive := fun _ => Bool) (F 1) (F 0) (flk l (wst d l v) v star)) false (bip l (wst d l v) v []))
       (Nat.beq (Nat.succ n) e))
-    (Bool.rec (motive := fun _ => Bool) (F 0) false (rect d l (wst d l v) v [])) (Nat.beq n e)) v.length
+    (Bool.rec (motive := fun _ => Bool) (F 0) false (signsBad d l (wst d l v) v)) (Nat.beq n e)) v.length
 def feasible (d : Bool) (l e : Nat) (v : List W) : Bool :=
   Nat.ble v.length e && Nat.beq (cov d l v) l
 def tst (d : Bool) (l e : Nat) (v : List W) (F : Nat → Bool) : Bool :=
@@ -2318,11 +2336,150 @@ lemma feasible_of_live {k k' t z : ℕ} {v : List W} {S : Finset ℕ}
   have hcard := hs.rep.card
   have hle : v.length ≤ k + 1 - t := by omega
   simp only [feasible, Nat.ble_eq_true_of_le hle, hcov, Bool.and_self]
+omit X
+def directionAt (N x i : ℕ) (s : Bool) : Prop :=
+  x.testBit i = s ∧ x.testBit (N+i) = !s
+
+lemma direction_op {N a b i : ℕ} {d s : Bool} (h : directionAt N (op d a b) i s) :
+    directionAt N a i s ∨ directionAt N b i s := by
+  unfold directionAt at *
+  simp only [op_bit] at h
+  revert h
+  cases d <;> cases s <;> cases a.testBit i <;> cases b.testBit i <;>
+    cases a.testBit (N+i) <;> cases b.testBit (N+i) <;> decide
+
+lemma monotoneDirections {N m T k t : ℕ} {R : ℕ → ℕ} {S : Finset ℕ}
+    (hl : Live R m T k t S) (hm : ∀ q < k, ¬ Sol Z0 m T q (C m (S : Set ℕ)))
+    (hc : S.card + t = k + 1) :
+    ∃ f : ℕ → Bool, ∀ i, Lg N m T i → ∃ x ∈ S, directionAt N x i (f x) := by
+  induction hl with
+  | stop =>
+    refine ⟨fun _ => true, fun i hi => ⟨T, by simp, hi.2.2.1, hi.2.2.2⟩⟩
+  | @un k t a U hl ih =>
+    obtain ⟨ha,_,hc',hmin⟩ := un_tight hl hm (by simpa using hc)
+    obtain ⟨f,hf⟩ := ih hmin.2 hc'
+    refine ⟨fun w => if w = a then !(f (a ^^^ m)) else f w, ?_⟩
+    intro i hi
+    obtain ⟨w,hw,hd⟩ := hf i hi
+    rcases Finset.mem_insert.1 hw with rfl | hw
+    · refine ⟨a,by simp,?_⟩
+      simp only [if_true]
+      unfold directionAt at *
+      simp only [Nat.testBit_xor, hi.1, hi.2.1, Bool.xor_true] at hd
+      exact ⟨by simpa using congrArg Bool.not hd.1, by simpa using congrArg Bool.not hd.2⟩
+    · exact ⟨w,Finset.mem_insert_of_mem hw,by simpa [show w ≠ a from fun e => ha (e ▸ hw)] using hd⟩
+  | @bi k t d a b U hab hal hl ih =>
+    obtain ⟨ha,hb,_,hc',hmin⟩ := bi_tight hab hal hl hm (by simpa using hc)
+    obtain ⟨f,hf⟩ := ih hmin.2 hc'
+    refine ⟨fun w => if w=a ∨ w=b then f (op d a b) else f w, ?_⟩
+    intro i hi
+    obtain ⟨w,hw,hd⟩ := hf i hi
+    rcases Finset.mem_insert.1 hw with rfl | hw
+    · rcases direction_op hd with good | good
+      · exact ⟨a,by simp,by simpa using good⟩
+      · exact ⟨b,by simp,by simpa using good⟩
+    · have hne : ¬(w=a ∨ w=b) := by rintro (rfl | rfl) <;> contradiction
+      exact ⟨w,by simp [hw],by simpa [hne] using hd⟩
+
+lemma signedBits_bit (l s i : ℕ) (side : Bool) : (signedBits l s side).testBit i = true ↔
+    l.testBit i = true ∧ directionAt NN s i side := by
+  cases side <;> simp only [signedBits, directionAt, Bool.cond_false, Bool.cond_true, nx, Nat.testBit_xor,
+    sp_bit, sepb] <;> cases l.testBit i <;> cases s.testBit i <;> cases s.testBit (NN+i) <;> decide
+
+lemma direction_separates {l s i : ℕ} {side : Bool} (h : (signedBits l s side).testBit i = true) :
+    (sp true l s).testBit i = true := by
+  obtain ⟨hl,hd⟩ := (signedBits_bit _ _ _ _).1 h
+  simp only [sp_bit, hl, Bool.true_and, sepb, Bool.cond_true, hd.1, hd.2]
+  cases side <;> rfl
+
+lemma signSearch_ok (l : ℕ) (f : ℕ → Bool) (v : List W) (c : ℕ)
+    (hc : ∀ i, c.testBit i = true → l.testBit i = true)
+    (hw : ∀ i, l.testBit i = true → c.testBit i = true ∨ ∃ w ∈ v, (signedBits l w.s (f w.s)).testBit i = true) :
+    signsSearch l v c = true := by
+  induction v generalizing c with
+  | nil =>
+    have eq : c = l := by
+      apply Nat.eq_of_testBit_eq
+      intro i
+      cases h : l.testBit i with
+      | false => exact Bool.eq_false_iff.2 fun e => by rw [hc _ e] at h; contradiction
+      | true => simpa using hw i h
+    change Nat.beq c l = true
+    rw [eq, Nat.beq_refl]
+  | cons w v ih =>
+    let x := c ||| signedBits l w.s (f w.s)
+    have sub : ∀ i, x.testBit i = true → l.testBit i = true := by
+      intro i hh
+      change (c ||| signedBits l w.s (f w.s)).testBit i = true at hh
+      rcases (by simpa only [Nat.testBit_or, Bool.or_eq_true] using hh :
+          c.testBit i = true ∨ (signedBits l w.s (f w.s)).testBit i = true) with e | e
+      · exact hc i e
+      · exact ((signedBits_bit _ _ _ _).1 e).1
+    have cover : ∀ i, l.testBit i = true → x.testBit i = true ∨
+        ∃ a ∈ v, (signedBits l a.s (f a.s)).testBit i = true := by
+      intro i hh
+      specialize hw i hh
+      simp only [List.mem_cons] at hw
+      rcases hw with e | ⟨a, rfl | ha, e⟩
+      · exact Or.inl (by simp [x,e])
+      · exact Or.inl (by simp [x,e])
+      · exact Or.inr ⟨a,ha,e⟩
+    have eq : Nat.lor x (cov true l v) = l := by
+      apply Nat.eq_of_testBit_eq
+      intro i
+      change (x ||| cov true l v).testBit i = _
+      simp only [Nat.testBit_or]
+      cases hi : l.testBit i with
+      | false =>
+        have no1 := Bool.eq_false_iff.2 (fun e : x.testBit i = true => by rw [sub i e] at hi; contradiction)
+        have no2 : (cov true l v).testBit i = false := by
+          apply Bool.eq_false_iff.2
+          intro e
+          obtain ⟨a,_,ha⟩ := (cov_bit _ _ _ _).1 e
+          simp [sp_bit,hi] at ha
+        simp [no1,no2]
+      | true =>
+        rcases cover i hi with e | ⟨a,ha,hh⟩
+        · simp [e]
+        · have e := (cov_bit _ _ _ _).2 ⟨a,ha,direction_separates hh⟩
+          simp [e]
+    have go : tryDirection l (cov true l v) (signsSearch l v) x = true := by
+      simp only [tryDirection, st_eq, eq, Nat.beq_refl, ih x sub cover, Bool.and_self, Bool.or_true]
+    change (st (cov true l v) (fun rest =>
+      tryDirection l rest (signsSearch l v) (Nat.lor c (signedBits l w.s true)) ||
+        tryDirection l rest (signsSearch l v) (Nat.lor c (signedBits l w.s false)))) = true
+    rw [st_eq, Bool.or_eq_true]
+    cases e : f w.s with
+    | false => exact Or.inr (by simpa [x,e] using go)
+    | true => exact Or.inl (by simpa [x,e] using go)
+
+lemma signsBad_ok {P : List ℕ} {l m g T : ℕ} (X : Ctx P l m g T)
+    {R : ℕ → ℕ} {t k k' z : ℕ} {v : List W} {S : Finset ℕ}
+    (hs : StOk P T l k z v S) (hm : Min R m T k' t S) (hk : k' ≤ k)
+    (hn : v.length + t = k + 1) : signsBad (pos' t) l (wst (pos' t) l v) v = false := by
+  have rectProof := rect_ok X hs hm hk hn
+  unfold signsBad
+  rw [rectProof, Bool.or_false]
+  cases e : pos' t with
+  | false => rfl
+  | true =>
+    have hsz := hm.size
+    have hcard := hs.rep.card
+    obtain ⟨f,hf⟩ := monotoneDirections (N := NN) hm.1 hm.2 (by omega)
+    have good : signsSearch l v 0 = true := by
+      apply signSearch_ok l f v 0 (by simp)
+      intro i hi
+      obtain ⟨s,hS,hd⟩ := hf i (X.lg i hi).1
+      obtain ⟨w,hw,rfl⟩ := hs.rep.mem.1 hS
+      exact Or.inr ⟨w,hw,(signedBits_bit _ _ _ _).2 ⟨hi,hd⟩⟩
+    simp [good]
+
+include X
 lemma tst_sound {k k' t z : ℕ} {v : List W} {S : Finset ℕ} (hs : StOk P T l k z v S) (hm : Min R m T k' t S) (hk : k' ≤ k) :
     ∃ y, (∀ F : ℕ → Bool, tst (pos' t) l (k + 1 - t) v F = F y) ∧ (y = 0 ∨ (y = 1 ∧ v.length + t = k ∧ NK R m T k' t S)) := by
   have hsz := hm.size
   have hcard := hs.rep.card
-  have e : ∀ F : ℕ → Bool, tst (pos' t) l (k + 1 - t) v F = bif Nat.beq v.length (k + 1 - t) then (bif rect (pos' t) l (wst (pos' t) l v) v [] then false else F 0) else
+  have e : ∀ F : ℕ → Bool, tst (pos' t) l (k + 1 - t) v F = bif Nat.beq v.length (k + 1 - t) then (bif signsBad (pos' t) l (wst (pos' t) l v) v then false else F 0) else
       (bif Nat.beq (v.length + 1) (k + 1 - t) then (bif bip l (wst (pos' t) l v) v [] then false else
         (bif flk l (wst (pos' t) l v) v star then F 0 else F 1)) else F 0) := by
     intro F
@@ -2330,12 +2487,12 @@ lemma tst_sound {k k' t z : ℕ} {v : List W} {S : Finset ℕ} (hs : StOk P T l 
     change (Bool.rec (motive := fun _ => Bool)
       (Bool.rec (motive := fun _ => Bool) (F 0) (Bool.rec (motive := fun _ => Bool) (Bool.rec (motive := fun _ => Bool) (F 1) (F 0) (flk l (wst (pos' t) l v) v star)) false
         (bip l (wst (pos' t) l v) v [])) (Nat.beq (v.length + 1) (k + 1 - t)))
-      (Bool.rec (motive := fun _ => Bool) (F 0) false (rect (pos' t) l (wst (pos' t) l v) v [])) (Nat.beq v.length (k + 1 - t)) : Bool) = _
+      (Bool.rec (motive := fun _ => Bool) (F 0) false (signsBad (pos' t) l (wst (pos' t) l v) v)) (Nat.beq v.length (k + 1 - t)) : Bool) = _
     rw [bR, bR, bR, bR, bR]
   cases h1 : Nat.beq v.length (k + 1 - t) with
   | true =>
     have h1' := Nat.eq_of_beq_eq_true h1
-    have hr := rect_ok X hs hm hk (by omega)
+    have hr := signsBad_ok X hs hm hk (by omega)
     exact ⟨0, fun F => by rw [e, h1, hr]; rfl, Or.inl rfl⟩
   | false =>
     cases h2 : Nat.beq (v.length + 1) (k + 1 - t) with
@@ -4006,553 +4163,6 @@ theorem ORoot0H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H17bab7fffffaff52fad7fddfebdd5ffbaff52febfffffaP1_ok : okS picked 0 11 (1, 0x17bab7fffffaff52fad7fddfebdd5ffbaff52febfffffa, 1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H1000000000000000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x1000000000000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OrdOne1R136_ok : okS picked 0 11 (1,0x10000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H10000000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x10000000000000000000000000000000000, 0) = true := OrdOne1R136_ok
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OrdOne1R120_ok : okS picked 0 11 (1,0x1000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H1000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x1000000000000000000000000000000, 0) = true := OrdOne1R120_ok
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H10000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x10000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H1000000000000000000000P0_ok : okS picked 0 11 (1, 0x1000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H10000000000000P0_ok : okS picked 0 11 (1, 0x10000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H1000000000P0_ok : okS picked 0 11 (1, 0x1000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H10000000P0_ok : okS picked 0 11 (1, 0x10000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H1P0_ok : okS picked 0 11 (1, 0x1, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OrdOne1R125_ok : okS picked 0 11 (1,0x20000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H20000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x20000000000000000000000000000000, 0) = true := OrdOne1R125_ok
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OrdOne1R109_ok : okS picked 0 11 (1,0x2000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H2000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x2000000000000000000000000000, 0) = true := OrdOne1R109_ok
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H2000000000000000000000000P0_ok : okS picked 0 11 (1, 0x2000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H200000000000000000000000P0_ok : okS picked 0 11 (1, 0x200000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H20000000000000000000P0_ok : okS picked 0 11 (1, 0x20000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H2000000000000000000P0_ok : okS picked 0 11 (1, 0x2000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H200000000000000000P0_ok : okS picked 0 11 (1, 0x200000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H20000000000P0_ok : okS picked 0 11 (1, 0x20000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H40000000000000000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x40000000000000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H4000000000000000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x4000000000000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H400000000000000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x400000000000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H40000000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x40000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H4000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x4000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H40000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x40000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H400000000000000000000P0_ok : okS picked 0 11 (1, 0x400000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H400000000000000P0_ok : okS picked 0 11 (1, 0x400000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H40000000000000P0_ok : okS picked 0 11 (1, 0x40000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H4000000000P0_ok : okS picked 0 11 (1, 0x4000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H4000000P0_ok : okS picked 0 11 (1, 0x4000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H4P0_ok : okS picked 0 11 (1, 0x4, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H800000000000000000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x800000000000000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H80000000000000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x80000000000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H80000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x80000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H8000000000000000000000000000000P0_ok : okS picked 0 11 (1, 0x8000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H800000000000000000000000000P0_ok : okS picked 0 11 (1, 0x800000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H800000000000000000P0_ok : okS picked 0 11 (1, 0x800000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H80000000000P0_ok : okS picked 0 11 (1, 0x80000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot1H8000000000P0_ok : okS picked 0 11 (1, 0x8000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H17bab7fffffaff52fad7fddfebdd5ffbaff52febfffffaP1_ok : okS picked 0 11 (2, 0x17bab7fffffaff52fad7fddfebdd5ffbaff52febfffffa, 1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H1000000000000000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x1000000000000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H10000000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x10000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H1000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x1000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H10000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x10000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H1000000000000000000000P0_ok : okS picked 0 11 (2, 0x1000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H10000000000000P0_ok : okS picked 0 11 (2, 0x10000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H1000000000P0_ok : okS picked 0 11 (2, 0x1000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H10000000P0_ok : okS picked 0 11 (2, 0x10000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H1P0_ok : okS picked 0 11 (2, 0x1, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H20000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x20000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H2000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x2000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H2000000000000000000000000P0_ok : okS picked 0 11 (2, 0x2000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H200000000000000000000000P0_ok : okS picked 0 11 (2, 0x200000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H20000000000000000000P0_ok : okS picked 0 11 (2, 0x20000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H2000000000000000000P0_ok : okS picked 0 11 (2, 0x2000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H200000000000000000P0_ok : okS picked 0 11 (2, 0x200000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H20000000000P0_ok : okS picked 0 11 (2, 0x20000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H40000000000000000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x40000000000000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H4000000000000000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x4000000000000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H400000000000000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x400000000000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H40000000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x40000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H4000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x4000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H40000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x40000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H400000000000000000000P0_ok : okS picked 0 11 (2, 0x400000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H400000000000000P0_ok : okS picked 0 11 (2, 0x400000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H40000000000000P0_ok : okS picked 0 11 (2, 0x40000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H4000000000P0_ok : okS picked 0 11 (2, 0x4000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H4000000P0_ok : okS picked 0 11 (2, 0x4000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H4P0_ok : okS picked 0 11 (2, 0x4, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H800000000000000000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x800000000000000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H80000000000000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x80000000000000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H80000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x80000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H8000000000000000000000000000000P0_ok : okS picked 0 11 (2, 0x8000000000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H800000000000000000000000000P0_ok : okS picked 0 11 (2, 0x800000000000000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H800000000000000000P0_ok : okS picked 0 11 (2, 0x800000000000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H80000000000P0_ok : okS picked 0 11 (2, 0x80000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot2H8000000000P0_ok : okS picked 0 11 (2, 0x8000000000, 0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot3H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (3, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot4H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (4, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot5H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (5, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot6H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (6, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot7H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (7, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot8H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (8, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot9H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (9, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot10H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (10, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem ORoot11H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (11, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-private lemma gateCons0 {T : List (ℕ × ℕ)} {Z K : ℕ} {a : ℕ × ℕ × ℕ} {tail : List (ℕ × ℕ × ℕ)}
-    (h : okS T Z K a = true) (hs : tail.all (okS T Z K) = true) :
-    (a :: tail).all (okS T Z K) = true := by rw [List.all_cons, h, hs]; rfl
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-
-theorem certificate0 (hi : ∀ e ∈ picked, Imp [] e.1 e.2) : Imp [] 0 12 := by
-  apply imp_run [(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x17bab7fffffaff52fad7fddfebdd5ffbaff52febfffffa,1), (1,0x1000000000000000000000000000000000000000000,0), (1,0x10000000000000000000000000000000000,0), (1,0x1000000000000000000000000000000,0), (1,0x10000000000000000000000000000,0), (1,0x1000000000000000000000,0), (1,0x10000000000000,0), (1,0x1000000000,0), (1,0x10000000,0), (1,0x1,0), (1,0x20000000000000000000000000000000,0), (1,0x2000000000000000000000000000,0), (1,0x2000000000000000000000000,0), (1,0x200000000000000000000000,0), (1,0x20000000000000000000,0), (1,0x2000000000000000000,0), (1,0x200000000000000000,0), (1,0x20000000000,0), (1,0x40000000000000000000000000000000000000000000,0), (1,0x4000000000000000000000000000000000000000000,0), (1,0x400000000000000000000000000000000000000000,0), (1,0x40000000000000000000000000000000000,0), (1,0x4000000000000000000000000000000,0), (1,0x40000000000000000000000000000,0), (1,0x400000000000000000000,0), (1,0x400000000000000,0), (1,0x40000000000000,0), (1,0x4000000000,0), (1,0x4000000,0), (1,0x4,0), (1,0x800000000000000000000000000000000000000000000,0), (1,0x80000000000000000000000000000000000000000,0), (1,0x80000000000000000000000000000000,0), (1,0x8000000000000000000000000000000,0), (1,0x800000000000000000000000000,0), (1,0x800000000000000000,0), (1,0x80000000000,0), (1,0x8000000000,0), (2,0x17bab7fffffaff52fad7fddfebdd5ffbaff52febfffffa,1), (2,0x1000000000000000000000000000000000000000000,0), (2,0x10000000000000000000000000000000000,0), (2,0x1000000000000000000000000000000,0), (2,0x10000000000000000000000000000,0), (2,0x1000000000000000000000,0), (2,0x10000000000000,0), (2,0x1000000000,0), (2,0x10000000,0), (2,0x1,0), (2,0x20000000000000000000000000000000,0), (2,0x2000000000000000000000000000,0), (2,0x2000000000000000000000000,0), (2,0x200000000000000000000000,0), (2,0x20000000000000000000,0), (2,0x2000000000000000000,0), (2,0x200000000000000000,0), (2,0x20000000000,0), (2,0x40000000000000000000000000000000000000000000,0), (2,0x4000000000000000000000000000000000000000000,0), (2,0x400000000000000000000000000000000000000000,0), (2,0x40000000000000000000000000000000000,0), (2,0x4000000000000000000000000000000,0), (2,0x40000000000000000000000000000,0), (2,0x400000000000000000000,0), (2,0x400000000000000,0), (2,0x40000000000000,0), (2,0x4000000000,0), (2,0x4000000,0), (2,0x4,0), (2,0x800000000000000000000000000000000000000000000,0), (2,0x80000000000000000000000000000000000000000,0), (2,0x80000000000000000000000000000000,0), (2,0x8000000000000000000000000000000,0), (2,0x800000000000000000000000000,0), (2,0x800000000000000000,0), (2,0x80000000000,0), (2,0x8000000000,0), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (10,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (11,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] hi (by decide +kernel)
-  change ([(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x17bab7fffffaff52fad7fddfebdd5ffbaff52febfffffa,1), (1,0x1000000000000000000000000000000000000000000,0), (1,0x10000000000000000000000000000000000,0), (1,0x1000000000000000000000000000000,0), (1,0x10000000000000000000000000000,0), (1,0x1000000000000000000000,0), (1,0x10000000000000,0), (1,0x1000000000,0), (1,0x10000000,0), (1,0x1,0), (1,0x20000000000000000000000000000000,0), (1,0x2000000000000000000000000000,0), (1,0x2000000000000000000000000,0), (1,0x200000000000000000000000,0), (1,0x20000000000000000000,0), (1,0x2000000000000000000,0), (1,0x200000000000000000,0), (1,0x20000000000,0), (1,0x40000000000000000000000000000000000000000000,0), (1,0x4000000000000000000000000000000000000000000,0), (1,0x400000000000000000000000000000000000000000,0), (1,0x40000000000000000000000000000000000,0), (1,0x4000000000000000000000000000000,0), (1,0x40000000000000000000000000000,0), (1,0x400000000000000000000,0), (1,0x400000000000000,0), (1,0x40000000000000,0), (1,0x4000000000,0), (1,0x4000000,0), (1,0x4,0), (1,0x800000000000000000000000000000000000000000000,0), (1,0x80000000000000000000000000000000000000000,0), (1,0x80000000000000000000000000000000,0), (1,0x8000000000000000000000000000000,0), (1,0x800000000000000000000000000,0), (1,0x800000000000000000,0), (1,0x80000000000,0), (1,0x8000000000,0), (2,0x17bab7fffffaff52fad7fddfebdd5ffbaff52febfffffa,1), (2,0x1000000000000000000000000000000000000000000,0), (2,0x10000000000000000000000000000000000,0), (2,0x1000000000000000000000000000000,0), (2,0x10000000000000000000000000000,0), (2,0x1000000000000000000000,0), (2,0x10000000000000,0), (2,0x1000000000,0), (2,0x10000000,0), (2,0x1,0), (2,0x20000000000000000000000000000000,0), (2,0x2000000000000000000000000000,0), (2,0x2000000000000000000000000,0), (2,0x200000000000000000000000,0), (2,0x20000000000000000000,0), (2,0x2000000000000000000,0), (2,0x200000000000000000,0), (2,0x20000000000,0), (2,0x40000000000000000000000000000000000000000000,0), (2,0x4000000000000000000000000000000000000000000,0), (2,0x400000000000000000000000000000000000000000,0), (2,0x40000000000000000000000000000000000,0), (2,0x4000000000000000000000000000000,0), (2,0x40000000000000000000000000000,0), (2,0x400000000000000000000,0), (2,0x400000000000000,0), (2,0x40000000000000,0), (2,0x4000000000,0), (2,0x4000000,0), (2,0x4,0), (2,0x800000000000000000000000000000000000000000000,0), (2,0x80000000000000000000000000000000000000000,0), (2,0x80000000000000000000000000000000,0), (2,0x8000000000000000000000000000000,0), (2,0x800000000000000000000000000,0), (2,0x800000000000000000,0), (2,0x80000000000,0), (2,0x8000000000,0), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (10,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (11,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] : List (ℕ × ℕ × ℕ)).all (okS picked 0 11) = true
-  exact (gateCons0 ORoot0H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot1H17bab7fffffaff52fad7fddfebdd5ffbaff52febfffffaP1_ok (gateCons0 ORoot1H1000000000000000000000000000000000000000000P0_ok (gateCons0 ORoot1H10000000000000000000000000000000000P0_ok (gateCons0 ORoot1H1000000000000000000000000000000P0_ok (gateCons0 ORoot1H10000000000000000000000000000P0_ok (gateCons0 ORoot1H1000000000000000000000P0_ok (gateCons0 ORoot1H10000000000000P0_ok (gateCons0 ORoot1H1000000000P0_ok (gateCons0 ORoot1H10000000P0_ok (gateCons0 ORoot1H1P0_ok (gateCons0 ORoot1H20000000000000000000000000000000P0_ok (gateCons0 ORoot1H2000000000000000000000000000P0_ok (gateCons0 ORoot1H2000000000000000000000000P0_ok (gateCons0 ORoot1H200000000000000000000000P0_ok (gateCons0 ORoot1H20000000000000000000P0_ok (gateCons0 ORoot1H2000000000000000000P0_ok (gateCons0 ORoot1H200000000000000000P0_ok (gateCons0 ORoot1H20000000000P0_ok (gateCons0 ORoot1H40000000000000000000000000000000000000000000P0_ok (gateCons0 ORoot1H4000000000000000000000000000000000000000000P0_ok (gateCons0 ORoot1H400000000000000000000000000000000000000000P0_ok (gateCons0 ORoot1H40000000000000000000000000000000000P0_ok (gateCons0 ORoot1H4000000000000000000000000000000P0_ok (gateCons0 ORoot1H40000000000000000000000000000P0_ok (gateCons0 ORoot1H400000000000000000000P0_ok (gateCons0 ORoot1H400000000000000P0_ok (gateCons0 ORoot1H40000000000000P0_ok (gateCons0 ORoot1H4000000000P0_ok (gateCons0 ORoot1H4000000P0_ok (gateCons0 ORoot1H4P0_ok (gateCons0 ORoot1H800000000000000000000000000000000000000000000P0_ok (gateCons0 ORoot1H80000000000000000000000000000000000000000P0_ok (gateCons0 ORoot1H80000000000000000000000000000000P0_ok (gateCons0 ORoot1H8000000000000000000000000000000P0_ok (gateCons0 ORoot1H800000000000000000000000000P0_ok (gateCons0 ORoot1H800000000000000000P0_ok (gateCons0 ORoot1H80000000000P0_ok (gateCons0 ORoot1H8000000000P0_ok (gateCons0 ORoot2H17bab7fffffaff52fad7fddfebdd5ffbaff52febfffffaP1_ok (gateCons0 ORoot2H1000000000000000000000000000000000000000000P0_ok (gateCons0 ORoot2H10000000000000000000000000000000000P0_ok (gateCons0 ORoot2H1000000000000000000000000000000P0_ok (gateCons0 ORoot2H10000000000000000000000000000P0_ok (gateCons0 ORoot2H1000000000000000000000P0_ok (gateCons0 ORoot2H10000000000000P0_ok (gateCons0 ORoot2H1000000000P0_ok (gateCons0 ORoot2H10000000P0_ok (gateCons0 ORoot2H1P0_ok (gateCons0 ORoot2H20000000000000000000000000000000P0_ok (gateCons0 ORoot2H2000000000000000000000000000P0_ok (gateCons0 ORoot2H2000000000000000000000000P0_ok (gateCons0 ORoot2H200000000000000000000000P0_ok (gateCons0 ORoot2H20000000000000000000P0_ok (gateCons0 ORoot2H2000000000000000000P0_ok (gateCons0 ORoot2H200000000000000000P0_ok (gateCons0 ORoot2H20000000000P0_ok (gateCons0 ORoot2H40000000000000000000000000000000000000000000P0_ok (gateCons0 ORoot2H4000000000000000000000000000000000000000000P0_ok (gateCons0 ORoot2H400000000000000000000000000000000000000000P0_ok (gateCons0 ORoot2H40000000000000000000000000000000000P0_ok (gateCons0 ORoot2H4000000000000000000000000000000P0_ok (gateCons0 ORoot2H40000000000000000000000000000P0_ok (gateCons0 ORoot2H400000000000000000000P0_ok (gateCons0 ORoot2H400000000000000P0_ok (gateCons0 ORoot2H40000000000000P0_ok (gateCons0 ORoot2H4000000000P0_ok (gateCons0 ORoot2H4000000P0_ok (gateCons0 ORoot2H4P0_ok (gateCons0 ORoot2H800000000000000000000000000000000000000000000P0_ok (gateCons0 ORoot2H80000000000000000000000000000000000000000P0_ok (gateCons0 ORoot2H80000000000000000000000000000000P0_ok (gateCons0 ORoot2H8000000000000000000000000000000P0_ok (gateCons0 ORoot2H800000000000000000000000000P0_ok (gateCons0 ORoot2H800000000000000000P0_ok (gateCons0 ORoot2H80000000000P0_ok (gateCons0 ORoot2H8000000000P0_ok (gateCons0 ORoot3H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot4H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot5H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot6H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot7H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot8H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot9H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot10H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot11H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (by rfl)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 def ref7 : List (ℕ × ℕ) := []
 def ref11 : List (ℕ × ℕ) := []
 def ref13 : List (ℕ × ℕ) := []
@@ -4729,621 +4339,378 @@ def ref512 : List (ℕ × ℕ) := [(528, 10), (513, 9), (514, 9), (520, 8), (544
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+
+instance compareInputRecords : DecidableEq W := fun a b => by
+  cases a with
+  | mk s a b c r =>
+    rename_i other
+    cases other with
+    | mk u d e f v =>
+      exact decidable_of_iff (s = u ∧ a = d ∧ b = e ∧ c = f ∧ r = v) (by simp only [W.mk.injEq])
+
+def inputChoices : List W → List (List W)
+  | [] => [[]]
+  | w :: rest =>
+    let s := inputChoices rest
+    s ++ s.map (w :: ·)
+
+lemma sublist_choice {r v : List W} (h : r.Sublist v) : r ∈ inputChoices v := by
+  induction h with
+  | slnil => simp [inputChoices]
+  | cons a _ ih => exact List.mem_append_left _ ih
+  | cons_cons a _ ih => exact List.mem_append_right _ (List.mem_map_of_mem ih)
+
+lemma subsets_false (d : Bool) (l : ℕ) (v : List W) (c : ℕ) (h : List W → Bool)
+    (hr : ∀ r, r.Sublist v → c ||| cov d l r = l → h r = false) :
+    anySub d l v c h = false := by
+  induction v generalizing c h with
+  | nil =>
+    change (Bool.rec false (h []) (Nat.beq c l) : Bool) = false
+    cases e : Nat.beq c l with
+    | false => rfl
+    | true =>
+      apply hr [] (List.Sublist.refl _)
+      simpa [cov] using Nat.eq_of_beq_eq_true e
+  | cons w v ih =>
+    change (Bool.rec (motive := fun _ => Bool)
+      (Bool.rec (motive := fun _ => Bool) false (anySub d l v c h) (Nat.beq (Nat.lor c (cov d l v)) l))
+      true (st (Nat.lor c (sp d l w.s)) fun c => anySub d l v c fun r => h (w :: r)) : Bool) = false
+    rw [st_eq]
+    have yes : anySub d l v (Nat.lor c (sp d l w.s)) (fun r => h (w :: r)) = false := by
+      apply ih
+      intro r hsub he
+      apply hr _ (hsub.cons_cons w)
+      change c ||| (sp d l w.s ||| cov d l r) = l
+      change (c ||| sp d l w.s) ||| cov d l r = l at he
+      rwa [← Nat.or_assoc]
+    have no : anySub d l v c h = false := by
+      apply ih
+      intro r hsub he
+      exact hr _ (hsub.cons w) he
+    rw [yes, no]
+    cases Nat.beq (Nat.lor c (cov d l v)) l <;> rfl
+
+def activeInputs (l g B K t : ℕ) (v : List W) : List (List W) :=
+  (inputChoices v).filter (fun r => feasible (pos t) l (K + 1 - t) r &&
+    Nat.beq (Nat.land (Nat.sub B (sumc r)) g) g)
+
+noncomputable def gateInputs (T : List (ℕ × ℕ)) (Z K t : ℕ) : List (List W) :=
+  let Q := pr T Z
+  activeInputs (lz Z) (pL (Q.map fun _ => 16)) (pL (Q.map fun e => 16 + (K - e.2))) K t
+    (avl (PZ Q) (mz Z) (rawL []))
+
+lemma ready_okS {T : List (ℕ × ℕ)} {Z K t H ph l m g B : ℕ} {vs : List (List W)}
+    (hl : lz Z = l) (hm : mz Z = m) (hg : pL ((pr T Z).map fun _ => 16) = g)
+    (hb : pL ((pr T Z).map fun e => 16 + (K - e.2)) = B) (hvs : gateInputs T Z K t = vs)
+    (ht : ∀ v ∈ vs, topC l m g K H ph K t (B - sumc v) v = false) :
+    okS T Z K (t,H,ph) = true := by
+  simp only [okS, chk, frc_eq, st_eq, hl, hm, hg, hb, Bool.not_eq_true']
+  apply subsets_false
+  intro r hr hcov
+  have hcov' : cov (pos t) l r = l := by simpa using hcov
+  cases hlen : Nat.ble r.length (K + 1 - t) with
+  | false => simp [startv, bR, hlen, pwr]
+  | true =>
+    cases hs : Nat.beq (Nat.land (Nat.sub B (sumc r)) g) g with
+    | false =>
+      have hn : (B - sumc r) &&& g ≠ g := fun eq => by
+        change (B - sumc r &&& g).beq g = false at hs
+        rw [eq, Nat.beq_refl] at hs
+        contradiction
+      simp [startv, child, bR, hlen, hn, pwr, st_eq]
+    | true =>
+      have mem : r ∈ vs := by
+        rw [← hvs, gateInputs, activeInputs, List.mem_filter]
+        simp only [hl, hm, hg, hb]
+        refine ⟨sublist_choice hr, ?_⟩
+        simp only [feasible, hlen, hcov', Nat.beq_refl, hs, Bool.and_self]
+      simp [startv, child, bR, st_eq, hlen, ht r mem, pwr]
+
+end PEqualNP.Outside.V_meta_123857__k12.Ordered
+
+namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+def liveMask0 : ℕ := 0x1ffefff7ffbffdffefff7ffbffdffefff7ffbffdffefffbffefffbffefffbffefffbffefffbffefffbffe
+def bothMasks0 : ℕ := 0x7ffbffdffefff7ffbffdffefff7ffbffdffefff7ffbffefffbffefffbffefffbffefffbffefffbffefff9ffefff7ffbffdffefff7ffbffdffefff7ffbffdffefffbffefffbffefffbffefffbffefffbffefffbffe
+def guardMask0 : ℕ := 0x10842108421084210
+def budgetMask0 : ℕ := 0x129465294a518c630
+def inputWire0x0 : W := ⟨0x7ffbffc0000007ff8000000fff0000001ffe0000003248c923248c923248c923248c923248c923248c920000000000000000000000000000000000000000000000000000000000000000000000000000000000000, 0x1084000000000001, 0x0, 0x1084000000000001, 0xa⟩
+def inputWire0x1 : W := ⟨0x7ff8000000000000000000000000000000000000002000800200080020008002000800200080020008001e00f007803c01e00f007803c01e00f007803c01e00fffbffefffbffe0000000000000000000000000000, 0x4000000100000, 0x0, 0x4000000100000, 0x5⟩
+def inputWire0x2 : W := ⟨0x3ffdffefff000000000000000000000000000001c007001c007001c007001c007001c007001c0070001800c006003001800c006003001800c0060030018000000000000000fffbffe000000000000000000000, 0x8000, 0x0, 0x8000, 0x4⟩
+def inputWire0x3 : W := ⟨0x1ffe000000000000000000000000000007ff880220088022008802200880220088022008802200885042821410a085042821410a085042821410a08500003ffe00000000000000fff8000fff80000000000, 0x10000000000, 0x0, 0x10000000000, 0x8⟩
+def inputWire0x4 : W := ⟨0xfff00000000000000003ffc00000000004101040410104041010404101040410104041010404242121090848424212109084842421210908484240000000fff800000000000003ffe0000000fff8000, 0x800000000, 0x0, 0x800000000, 0x7⟩
+def inputWire0x5 : W := ⟨0x7ffbffdffe000000000000000000003800e003800e003800e003800e003800e003800e0006003001800c006003001800c006003001800c0060000000000000000000000fffbffe00000000000000, 0x2000000, 0x0, 0x2000000, 0x3⟩
+def inputWire0x6 : W := ⟨0x3ffc0000007ff8000000fff0000124049012404901240490124049012404901240491100880440220110088044022011008804402201100fff80000000000fff8000000000000000000000000, 0x200000000000, 0x0, 0x200000000000, 0x9⟩
+def inputWire0x7 : W := ⟨0x1ffe0000000000000000000008002000800200080020008002000800200080020028a1450a2851428a1450a2851428a1450a2851428a00000000003ffe0003ffe00000000003ffe0003ffe, 0x40000000, 0x0, 0x40000000, 0x6⟩
+def inputWire0x8 : W := ⟨0xfff7ffbffc000000000007001c007001c007001c007001c007001c007001c001800c006003001800c006003001800c00600300180000000000000000000000000000fffbffe0000000, 0x1000000000000400, 0x0, 0x1000000000000400, 0x2⟩
+def inputWire0x9 : W := ⟨0x1ffefff7ff800e003800e003800e003800e003800e003800e0038006003001800c006003001800c006003001800c00600000000000000000000000000000000000fffbffe, 0x80000000000020, 0x0, 0x80000000000020, 0x1⟩
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut7_ok : okE [] ref7 (7, 4) = true := by decide +kernel
+lemma liveMaskExact0 : lz 0 = liveMask0 := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut11_ok : okE [] ref11 (11, 4) = true := by decide +kernel
+lemma bothMasksExact0 : mz 0 = bothMasks0 := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut13_ok : okE [] ref13 (13, 4) = true := by decide +kernel
+lemma guardMaskExact0 : pL ((pr picked 0).map fun _ => 16) = guardMask0 := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut14_ok : okE [] ref14 (14, 4) = true := by decide +kernel
+lemma budgetMaskExact0 : pL ((pr picked 0).map fun e => 16 + (11 - e.2)) = budgetMask0 := by decide +kernel
+def wireSet0t1n0 : List W := [inputWire0x2, inputWire0x3, inputWire0x4, inputWire0x5, inputWire0x6, inputWire0x7, inputWire0x8, inputWire0x9]
+def wireSet0t1n1 : List W := [inputWire0x1, inputWire0x3, inputWire0x4, inputWire0x5, inputWire0x6, inputWire0x7, inputWire0x8, inputWire0x9]
+def wireSet0t1n2 : List W := [inputWire0x1, inputWire0x2, inputWire0x3, inputWire0x4, inputWire0x6, inputWire0x7, inputWire0x8, inputWire0x9]
+def wireSet0t1n3 : List W := [inputWire0x1, inputWire0x2, inputWire0x3, inputWire0x4, inputWire0x5, inputWire0x6, inputWire0x7, inputWire0x9]
+def wireSet0t1n4 : List W := [inputWire0x1, inputWire0x2, inputWire0x3, inputWire0x4, inputWire0x5, inputWire0x6, inputWire0x7, inputWire0x8]
+def wireSet0t1n5 : List W := [inputWire0x1, inputWire0x2, inputWire0x3, inputWire0x4, inputWire0x5, inputWire0x6, inputWire0x7, inputWire0x8, inputWire0x9]
+def table0t1 : List (List W) := [wireSet0t1n0, wireSet0t1n1, wireSet0t1n2, wireSet0t1n3, wireSet0t1n4, wireSet0t1n5]
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut19_ok : okE [] ref19 (19, 5) = true := by decide +kernel
+lemma tableExact0t1 : gateInputs picked 0 11 1 = table0t1 := by decide +kernel
+def wireSet0t2n0 : List W := [inputWire0x2, inputWire0x3, inputWire0x4, inputWire0x5, inputWire0x6, inputWire0x7, inputWire0x8, inputWire0x9]
+def wireSet0t2n1 : List W := [inputWire0x1, inputWire0x3, inputWire0x4, inputWire0x5, inputWire0x6, inputWire0x7, inputWire0x8, inputWire0x9]
+def wireSet0t2n2 : List W := [inputWire0x1, inputWire0x2, inputWire0x3, inputWire0x4, inputWire0x6, inputWire0x7, inputWire0x8, inputWire0x9]
+def wireSet0t2n3 : List W := [inputWire0x1, inputWire0x2, inputWire0x3, inputWire0x4, inputWire0x5, inputWire0x6, inputWire0x7, inputWire0x9]
+def wireSet0t2n4 : List W := [inputWire0x1, inputWire0x2, inputWire0x3, inputWire0x4, inputWire0x5, inputWire0x6, inputWire0x7, inputWire0x8]
+def wireSet0t2n5 : List W := [inputWire0x1, inputWire0x2, inputWire0x3, inputWire0x4, inputWire0x5, inputWire0x6, inputWire0x7, inputWire0x8, inputWire0x9]
+def table0t2 : List (List W) := [wireSet0t2n0, wireSet0t2n1, wireSet0t2n2, wireSet0t2n3, wireSet0t2n4, wireSet0t2n5]
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut21_ok : okE [] ref21 (21, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut22_ok : okE [] ref22 (22, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut25_ok : okE [] ref25 (25, 4) = true := by decide +kernel
+lemma tableExact0t2 : gateInputs picked 0 11 2 = table0t2 := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut26_ok : okE [] ref26 (26, 4) = true := by decide +kernel
+lemma gateResult0t1n0 : topC liveMask0 bothMasks0 guardMask0 11 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 11 1 (budgetMask0 - sumc wireSet0t1n0) wireSet0t1n0 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut28_ok : okE [] ref28 (28, 4) = true := by decide +kernel
+lemma gateResult0t1n1 : topC liveMask0 bothMasks0 guardMask0 11 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 11 1 (budgetMask0 - sumc wireSet0t1n1) wireSet0t1n1 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut35_ok : okE [] ref35 (35, 6) = true := by decide +kernel
+lemma gateResult0t1n2 : topC liveMask0 bothMasks0 guardMask0 11 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 11 1 (budgetMask0 - sumc wireSet0t1n2) wireSet0t1n2 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut37_ok : okE [] ref37 (37, 6) = true := by decide +kernel
+lemma gateResult0t1n3 : topC liveMask0 bothMasks0 guardMask0 11 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 11 1 (budgetMask0 - sumc wireSet0t1n3) wireSet0t1n3 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut38_ok : okE [] ref38 (38, 6) = true := by decide +kernel
+lemma gateResult0t1n4 : topC liveMask0 bothMasks0 guardMask0 11 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 11 1 (budgetMask0 - sumc wireSet0t1n4) wireSet0t1n4 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut41_ok : okE [] ref41 (41, 5) = true := by decide +kernel
+lemma gateResult0t1n5 : topC liveMask0 bothMasks0 guardMask0 11 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 11 1 (budgetMask0 - sumc wireSet0t1n5) wireSet0t1n5 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut42_ok : okE [] ref42 (42, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut44_ok : okE [] ref44 (44, 6) = true := by decide +kernel
+theorem SupportProof0T1_ok : okS picked 0 11 (1, FF, 1) = true := by
+  apply ready_okS liveMaskExact0 bothMasksExact0 guardMaskExact0 budgetMaskExact0 tableExact0t1
+  intro v hv
+  simp only [table0t1, List.mem_cons, List.not_mem_nil, or_false] at hv
+  rcases hv with rfl | rfl | rfl | rfl | rfl | rfl
+  · exact gateResult0t1n0
+  · exact gateResult0t1n1
+  · exact gateResult0t1n2
+  · exact gateResult0t1n3
+  · exact gateResult0t1n4
+  · exact gateResult0t1n5
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut49_ok : okE [] ref49 (49, 6) = true := by decide +kernel
+lemma gateResult0t2n0 : topC liveMask0 bothMasks0 guardMask0 11 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 11 2 (budgetMask0 - sumc wireSet0t2n0) wireSet0t2n0 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut50_ok : okE [] ref50 (50, 6) = true := by decide +kernel
+lemma gateResult0t2n1 : topC liveMask0 bothMasks0 guardMask0 11 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 11 2 (budgetMask0 - sumc wireSet0t2n1) wireSet0t2n1 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut52_ok : okE [] ref52 (52, 5) = true := by decide +kernel
+lemma gateResult0t2n2 : topC liveMask0 bothMasks0 guardMask0 11 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 11 2 (budgetMask0 - sumc wireSet0t2n2) wireSet0t2n2 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut56_ok : okE [] ref56 (56, 5) = true := by decide +kernel
+lemma gateResult0t2n3 : topC liveMask0 bothMasks0 guardMask0 11 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 11 2 (budgetMask0 - sumc wireSet0t2n3) wireSet0t2n3 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut67_ok : okE [] ref67 (67, 6) = true := by decide +kernel
+lemma gateResult0t2n4 : topC liveMask0 bothMasks0 guardMask0 11 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 11 2 (budgetMask0 - sumc wireSet0t2n4) wireSet0t2n4 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut69_ok : okE [] ref69 (69, 5) = true := by decide +kernel
+lemma gateResult0t2n5 : topC liveMask0 bothMasks0 guardMask0 11 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 11 2 (budgetMask0 - sumc wireSet0t2n5) wireSet0t2n5 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut70_ok : okE [] ref70 (70, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut73_ok : okE [] ref73 (73, 5) = true := by decide +kernel
+theorem SupportProof0T2_ok : okS picked 0 11 (2, FF, 1) = true := by
+  apply ready_okS liveMaskExact0 bothMasksExact0 guardMaskExact0 budgetMaskExact0 tableExact0t2
+  intro v hv
+  simp only [table0t2, List.mem_cons, List.not_mem_nil, or_false] at hv
+  rcases hv with rfl | rfl | rfl | rfl | rfl | rfl
+  · exact gateResult0t2n0
+  · exact gateResult0t2n1
+  · exact gateResult0t2n2
+  · exact gateResult0t2n3
+  · exact gateResult0t2n4
+  · exact gateResult0t2n5
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut74_ok : okE [] ref74 (74, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut76_ok : okE [] ref76 (76, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut81_ok : okE [] ref81 (81, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut82_ok : okE [] ref82 (82, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut84_ok : okE [] ref84 (84, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut88_ok : okE [] ref88 (88, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut97_ok : okE [] ref97 (97, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut98_ok : okE [] ref98 (98, 5) = true := by decide +kernel
+theorem ORoot3H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (3, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut140_ok : okE [] ref140 (140, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut145_ok : okE [] ref145 (145, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut146_ok : okE [] ref146 (146, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut148_ok : okE [] ref148 (148, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut152_ok : okE [] ref152 (152, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut161_ok : okE [] ref161 (161, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut162_ok : okE [] ref162 (162, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut164_ok : okE [] ref164 (164, 5) = true := by decide +kernel
+theorem ORoot4H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (4, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut100_ok : okE [] ref100 (100, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut104_ok : okE [] ref104 (104, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut112_ok : okE [] ref112 (112, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut131_ok : okE [] ref131 (131, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut133_ok : okE [] ref133 (133, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut134_ok : okE [] ref134 (134, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut137_ok : okE [] ref137 (137, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut138_ok : okE [] ref138 (138, 5) = true := by decide +kernel
+theorem ORoot5H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (5, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut168_ok : okE [] ref168 (168, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut176_ok : okE [] ref176 (176, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut193_ok : okE [] ref193 (193, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut194_ok : okE [] ref194 (194, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut196_ok : okE [] ref196 (196, 3) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut200_ok : okE [] ref200 (200, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut208_ok : okE [] ref208 (208, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut259_ok : okE [] ref259 (259, 6) = true := by decide +kernel
+theorem ORoot6H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (6, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut261_ok : okE [] ref261 (261, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut262_ok : okE [] ref262 (262, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut265_ok : okE [] ref265 (265, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut266_ok : okE [] ref266 (266, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut268_ok : okE [] ref268 (268, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut273_ok : okE [] ref273 (273, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut274_ok : okE [] ref274 (274, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut276_ok : okE [] ref276 (276, 4) = true := by decide +kernel
+theorem ORoot7H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (7, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut280_ok : okE [] ref280 (280, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut289_ok : okE [] ref289 (289, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut290_ok : okE [] ref290 (290, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut292_ok : okE [] ref292 (292, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut296_ok : okE [] ref296 (296, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut304_ok : okE [] ref304 (304, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut321_ok : okE [] ref321 (321, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut322_ok : okE [] ref322 (322, 5) = true := by decide +kernel
+theorem ORoot8H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (8, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut324_ok : okE [] ref324 (324, 3) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut328_ok : okE [] ref328 (328, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut336_ok : okE [] ref336 (336, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut352_ok : okE [] ref352 (352, 3) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut385_ok : okE [] ref385 (385, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut386_ok : okE [] ref386 (386, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut388_ok : okE [] ref388 (388, 3) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut392_ok : okE [] ref392 (392, 5) = true := by decide +kernel
+theorem ORoot9H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (9, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut400_ok : okE [] ref400 (400, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut416_ok : okE [] ref416 (416, 3) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut515_ok : okE [] ref515 (515, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut517_ok : okE [] ref517 (517, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut518_ok : okE [] ref518 (518, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut521_ok : okE [] ref521 (521, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut522_ok : okE [] ref522 (522, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut524_ok : okE [] ref524 (524, 5) = true := by decide +kernel
+theorem ORoot10H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (10, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut560_ok : okE [] ref560 (560, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut577_ok : okE [] ref577 (577, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut578_ok : okE [] ref578 (578, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut580_ok : okE [] ref580 (580, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut584_ok : okE [] ref584 (584, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut592_ok : okE [] ref592 (592, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut608_ok : okE [] ref608 (608, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut641_ok : okE [] ref641 (641, 7) = true := by decide +kernel
+theorem ORoot11H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS picked 0 11 (11, 0x1fffffffffffffffffffffffffffffffffffffffffffff, 1) = true := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+private lemma gateCons0 {T : List (ℕ × ℕ)} {Z K : ℕ} {a : ℕ × ℕ × ℕ} {tail : List (ℕ × ℕ × ℕ)}
+    (h : okS T Z K a = true) (hs : tail.all (okS T Z K) = true) :
+    (a :: tail).all (okS T Z K) = true := by rw [List.all_cons, h, hs]; rfl
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem Ocut529_ok : okE [] ref529 (529, 8) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut530_ok : okE [] ref530 (530, 8) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut532_ok : okE [] ref532 (532, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut536_ok : okE [] ref536 (536, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut545_ok : okE [] ref545 (545, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut546_ok : okE [] ref546 (546, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut548_ok : okE [] ref548 (548, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut552_ok : okE [] ref552 (552, 6) = true := by decide +kernel
+
+theorem certificate0 (hi : ∀ e ∈ picked, Imp [] e.1 e.2) : Imp [] 0 12 := by
+  apply imp_run [(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (2,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (10,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (11,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] hi (by decide +kernel)
+  change ([(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (2,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (10,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (11,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] : List (ℕ × ℕ × ℕ)).all (okS picked 0 11) = true
+  exact (gateCons0 ORoot0H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 SupportProof0T1_ok (gateCons0 SupportProof0T2_ok (gateCons0 ORoot3H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot4H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot5H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot6H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot7H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot8H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot9H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot10H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons0 ORoot11H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (by rfl)))))))))))))
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut772_ok : okE [] ref772 (772, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut776_ok : okE [] ref776 (776, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut784_ok : okE [] ref784 (784, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut800_ok : okE [] ref800 (800, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut832_ok : okE [] ref832 (832, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut896_ok : okE [] ref896 (896, 5) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut642_ok : okE [] ref642 (642, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut644_ok : okE [] ref644 (644, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut648_ok : okE [] ref648 (648, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut656_ok : okE [] ref656 (656, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut672_ok : okE [] ref672 (672, 5) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut704_ok : okE [] ref704 (704, 4) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut769_ok : okE [] ref769 (769, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut770_ok : okE [] ref770 (770, 7) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
+def relabelBits (p : List (ℕ × ℕ)) (x : ℕ) : ℕ :=
+  p.foldr (fun e tail => bif x.testBit e.1 then e.2 ||| tail else tail ^^^ (tail &&& e.2)) 0
 
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut3_ok : okE [] ref3 (3, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut5_ok : okE [] ref5 (5, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut6_ok : okE [] ref6 (6, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut9_ok : okE [] ref9 (9, 7) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
+def sampleAt (p : List (ℕ × ℕ)) (i : ℕ) : Option ℕ :=
+  p.foldr (fun e tail => bif e.2.testBit i then some e.1 else tail) none
 
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut10_ok : okE [] ref10 (10, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut12_ok : okE [] ref12 (12, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut17_ok : okE [] ref17 (17, 8) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut18_ok : okE [] ref18 (18, 8) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma relabel_test (p : List (ℕ × ℕ)) (x i : ℕ) :
+    (relabelBits p x).testBit i = ((sampleAt p i).map (x.testBit ·)).getD false := by
+  induction p with
+  | nil => simp [relabelBits,sampleAt]
+  | cons e p ih =>
+    change (bif x.testBit e.1 then e.2 ||| relabelBits p x else
+      relabelBits p x ^^^ (relabelBits p x &&& e.2)).testBit i = _
+    change _ = ((bif e.2.testBit i then some e.1 else sampleAt p i).map (x.testBit ·)).getD false
+    cases h : x.testBit e.1 <;> cases k : e.2.testBit i <;>
+      simp [h,k,Nat.testBit_or,Nat.testBit_xor,Nat.testBit_and,ih]
 
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut20_ok : okE [] ref20 (20, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut24_ok : okE [] ref24 (24, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut33_ok : okE [] ref33 (33, 8) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut34_ok : okE [] ref34 (34, 8) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma relabel_zero (p : List (ℕ × ℕ)) : relabelBits p 0 = 0 := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [relabel_test]
+  cases sampleAt p i <;> simp
 
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut36_ok : okE [] ref36 (36, 8) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut40_ok : okE [] ref40 (40, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut48_ok : okE [] ref48 (48, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut65_ok : okE [] ref65 (65, 8) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma relabel_binary (p : List (ℕ × ℕ)) (d : Bool) (a b : ℕ) :
+    relabelBits p (op d a b) = op d (relabelBits p a) (relabelBits p b) := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [relabel_test,op_bit,relabel_test,relabel_test]
+  cases sampleAt p i <;> cases d <;> simp [op_bit]
 
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut66_ok : okE [] ref66 (66, 8) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut68_ok : okE [] ref68 (68, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut72_ok : okE [] ref72 (72, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut80_ok : okE [] ref80 (80, 7) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma relabel_not (p : List (ℕ × ℕ)) (a m : ℕ) :
+    relabelBits p (a ^^^ m) = relabelBits p a ^^^ relabelBits p m := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [relabel_test,Nat.testBit_xor,relabel_test,relabel_test]
+  cases sampleAt p i <;> simp
 
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut96_ok : okE [] ref96 (96, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut129_ok : okE [] ref129 (129, 8) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut130_ok : okE [] ref130 (130, 8) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut132_ok : okE [] ref132 (132, 6) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma relabel_solution (p : List (ℕ × ℕ)) {m T k : ℕ} {S : Set ℕ} (h : Sol Z0 m T k S) :
+    ∀ {U : Set ℕ}, (∀ x ∈ S, relabelBits p x ∈ U) → Sol Z0 (relabelBits p m) (relabelBits p T) k U := by
+  induction h with
+  | done h => exact fun hw => Sol.done (hw _ h)
+  | @un k S a ha _ ih =>
+    intro U hw
+    apply Sol.un (hw _ ha)
+    apply ih
+    rintro x (rfl | hx)
+    · simp [relabel_not]
+    · exact Or.inr (hw _ hx)
+  | @bi k S d a b ha hb _ _ ih =>
+    intro U hw
+    apply Sol.bi (d := d) (hw _ ha) (hw _ hb) (al0 _ _ _)
+    apply ih
+    rintro x (rfl | hx)
+    · simp [relabel_binary]
+    · exact Or.inr (hw _ hx)
 
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut136_ok : okE [] ref136 (136, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut144_ok : okE [] ref144 (144, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut160_ok : okE [] ref160 (160, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut192_ok : okE [] ref192 (192, 5) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
+def pointBlock (z cell : ℕ) : ℕ :=
+  (rawP.getD (cell / 5) 0 &&& rawP.getD (5 + cell % 5) 0) &&& mz z
 
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut257_ok : okE [] ref257 (257, 8) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut258_ok : okE [] ref258 (258, 8) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut260_ok : okE [] ref260 (260, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut264_ok : okE [] ref264 (264, 7) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
+def bitBlocks (z : ℕ) (cells : List (ℕ × ℕ)) : List (ℕ × ℕ) :=
+  cells.map fun e => (e.1, pointBlock z e.2)
 
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut272_ok : okE [] ref272 (272, 8) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut288_ok : okE [] ref288 (288, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut320_ok : okE [] ref320 (320, 6) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut384_ok : okE [] ref384 (384, 6) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
+def mapsTable (source dest : ℕ) (cells : List (ℕ × ℕ)) : Bool :=
+  let p := bitBlocks dest cells
+  (relabelBits p (mz source) == mz dest) && (relabelBits p (tz source) == tz dest) &&
+  rawP.all (fun wire =>
+    let y := relabelBits p (wire &&& mz source)
+    (y == 0) || (y == mz dest) || rawP.any (fun z => (z &&& mz dest) == y))
 
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut513_ok : okE [] ref513 (513, 9) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut514_ok : okE [] ref514 (514, 9) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut516_ok : okE [] ref516 (516, 7) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut520_ok : okE [] ref520 (520, 8) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma moveLower {source dest K : ℕ} (cells : List (ℕ × ℕ)) (ok : mapsTable source dest cells = true)
+    (bound : Imp [] dest K) : Imp [] source K := by
+  let p := bitBlocks dest cells
+  change ((_ == _) && (_ == _) && rawP.all _) = true at ok
+  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at ok
+  intro k hk hs
+  apply bound k hk
+  obtain ⟨⟨hm,ht⟩,inputs⟩ := ok
+  change relabelBits p (mz source) = mz dest at hm
+  change relabelBits p (tz source) = tz dest at ht
+  rw [← hm,← ht]
+  apply relabel_solution p hs
+  intro x hx
+  rcases hx with ⟨w,hw,rfl⟩ | hx
+  · have hw' : w ∈ rawP := by simpa [rawL] using hw
+    have good := inputs w hw'
+    simp only [Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at good
+    change (relabelBits p (w &&& mz source) = 0 ∨ relabelBits p (w &&& mz source) = mz dest) ∨
+      ∃ y ∈ rawP, y &&& mz dest = relabelBits p (w &&& mz source) at good
+    rcases good with (h | h) | ⟨y,hy,he⟩
+    · exact Or.inr (by simp [h])
+    · exact Or.inr (by simp [h,hm])
+    · exact Or.inl ⟨y,by simpa [rawL] using hy,by simpa [hm] using he.symm⟩
+  · simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx
+    rcases hx with rfl | rfl
+    · exact Or.inr (by simp [relabel_zero])
+    · exact Or.inr (by simp)
 
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut768_ok : okE [] ref768 (768, 8) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut1_ok : okE [] ref1 (1, 10) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut2_ok : okE [] ref2 (2, 10) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut4_ok : okE [] ref4 (4, 9) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut16_ok : okE [] ref16 (16, 10) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut32_ok : okE [] ref32 (32, 9) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut64_ok : okE [] ref64 (64, 9) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut128_ok : okE [] ref128 (128, 9) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut256_ok : okE [] ref256 (256, 9) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut544_ok : okE [] ref544 (544, 8) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut576_ok : okE [] ref576 (576, 8) = true := by decide +kernel
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem Ocut640_ok : okE [] ref640 (640, 8) = true := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
@@ -5353,327 +4720,354 @@ theorem OE8T0H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS ref8 8 9
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+def liveMask8 : ℕ := 0x1e7e0000000001e7ef3f79fbcfde7ef3f79fbcfde7e8ffa3fe8ffa3fe00000008ffa3fe8ffa3fe8ffa3fe
+def bothMasks8 : ℕ := 0x79f800000000079fbcfde7ef3f79fbcfde7ef3f79fa3fe8ffa3fe8ff800000023fe8ffa3fe8ffa3fe8ff9e7e0000000001e7ef3f79fbcfde7ef3f79fbcfde7e8ffa3fe8ffa3fe00000008ffa3fe8ffa3fe8ffa3fe
+def guardMask8 : ℕ := 0x108421084210
+def budgetMask8 : ℕ := 0x1294a5294a51
+def inputWire8x0 : W := ⟨0x79f800000000079f8000000f3f0000001e7e0000002248892224889200000002248892224889222488920000000000000000000000000000000000000000000000000000000000000000000000000000000000000, 0x1, 0x0, 0x1, 0xa⟩
+def inputWire8x1 : W := ⟨0x79f8000000000000000000000000000000000000002000800200080000000002000800200080020008001e000000000001e00f007803c01e00f007803c01e008ffa3fe8ffa3fe0000000000000000000000000000, 0x100000, 0x0, 0x100000, 0x5⟩
+def inputWire8x2 : W := ⟨0x79fbcfde7e000000000000000000003800e003800e0000000003800e003800e003800e00060000000000006003001800c006003001800c00600000000000000000000008ffa3fe00000000000000, 0x8000, 0x0, 0x8000, 0x3⟩
+def inputWire8x3 : W := ⟨0x3cfc00000079f8000000f3f00001240490124049000000001240490124049012404910000000000001000800400200100080040020010008ff800000000000000000000000000000000000000, 0x10000000000, 0x0, 0x10000000000, 0x9⟩
+def inputWire8x4 : W := ⟨0x1e7e0000000000000000000008002000800200000000008002000800200080020020a000000000020a105082841420a105082841420a000000000023fe0000000000000000023fe00023fe, 0x2000000, 0x0, 0x2000000, 0x6⟩
+def inputWire8x5 : W := ⟨0xf3f79fbcfc000000000007001c007001c0000000007001c007001c007001c0018000000000001800c006003001800c006003001800000000000000000000000000008ffa3fe0000000, 0x400, 0x0, 0x400, 0x2⟩
+def inputWire8x6 : W := ⟨0x3cfc000000000001000400100040000000001000400100040010004042400000000004242121090848424212109084842400000008ff8000000000000023fe00000008ff8000, 0x40000000, 0x0, 0x40000000, 0x7⟩
+def inputWire8x7 : W := ⟨0x1e7ef3f79f800e003800e0038000000000e003800e003800e00380060000000000006003001800c006003001800c006000000000000000000000000000000000008ffa3fe, 0x20, 0x0, 0x20, 0x1⟩
+def inputWire8x8 : W := ⟨0x79f8002000800200080000000002000800200080020008850000000000085042821410a085042821410a085000023fe000000000000008ff80008ff80000000000, 0x800000000, 0x0, 0x800000000, 0x8⟩
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H1f9dffdffddffdfff5bf7fffbb73bf7bbf2bdabffbbeeaP1_ok : okS ref8 8 9 (1,0x1f9dffdffddffdfff5bf7fffbb73bf7bbf2bdabffbbeea,1) = true := by decide +kernel
+lemma liveMaskExact8 : lz 8 = liveMask8 := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma bothMasksExact8 : mz 8 = bothMasks8 := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma guardMaskExact8 : pL ((pr ref8 8).map fun _ => 16) = guardMask8 := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma budgetMaskExact8 : pL ((pr ref8 8).map fun e => 16 + (9 - e.2)) = budgetMask8 := by decide +kernel
+def wireSet8t1n0 : List W := [inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n1 : List W := [inputWire8x1, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n2 : List W := [inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n3 : List W := [inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x8]
+def wireSet8t1n4 : List W := [inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n5 : List W := [inputWire8x0, inputWire8x2, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n6 : List W := [inputWire8x0, inputWire8x2, inputWire8x3, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n7 : List W := [inputWire8x0, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x7, inputWire8x8]
+def wireSet8t1n8 : List W := [inputWire8x0, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7]
+def wireSet8t1n9 : List W := [inputWire8x0, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n10 : List W := [inputWire8x0, inputWire8x1, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n11 : List W := [inputWire8x0, inputWire8x1, inputWire8x3, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n12 : List W := [inputWire8x0, inputWire8x1, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x7, inputWire8x8]
+def wireSet8t1n13 : List W := [inputWire8x0, inputWire8x1, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7]
+def wireSet8t1n14 : List W := [inputWire8x0, inputWire8x1, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n15 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x4, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n16 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x8]
+def wireSet8t1n17 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n18 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n19 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x5, inputWire8x6, inputWire8x8]
+def wireSet8t1n20 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n21 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x7, inputWire8x8]
+def wireSet8t1n22 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x6, inputWire8x7]
+def wireSet8t1n23 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t1n24 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x8]
+def wireSet8t1n25 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x7, inputWire8x8]
+def wireSet8t1n26 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6]
+def wireSet8t1n27 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x8]
+def wireSet8t1n28 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7]
+def wireSet8t1n29 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def table8t1 : List (List W) := [wireSet8t1n0, wireSet8t1n1, wireSet8t1n2, wireSet8t1n3, wireSet8t1n4, wireSet8t1n5, wireSet8t1n6, wireSet8t1n7, wireSet8t1n8, wireSet8t1n9, wireSet8t1n10, wireSet8t1n11, wireSet8t1n12, wireSet8t1n13, wireSet8t1n14, wireSet8t1n15, wireSet8t1n16, wireSet8t1n17, wireSet8t1n18, wireSet8t1n19, wireSet8t1n20, wireSet8t1n21, wireSet8t1n22, wireSet8t1n23, wireSet8t1n24, wireSet8t1n25, wireSet8t1n26, wireSet8t1n27, wireSet8t1n28, wireSet8t1n29]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma tableExact8t1 : gateInputs ref8 8 9 1 = table8t1 := by decide +kernel
+def wireSet8t2n0 : List W := [inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n1 : List W := [inputWire8x1, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n2 : List W := [inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n3 : List W := [inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x8]
+def wireSet8t2n4 : List W := [inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n5 : List W := [inputWire8x0, inputWire8x2, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n6 : List W := [inputWire8x0, inputWire8x2, inputWire8x3, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n7 : List W := [inputWire8x0, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x7, inputWire8x8]
+def wireSet8t2n8 : List W := [inputWire8x0, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7]
+def wireSet8t2n9 : List W := [inputWire8x0, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n10 : List W := [inputWire8x0, inputWire8x1, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n11 : List W := [inputWire8x0, inputWire8x1, inputWire8x3, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n12 : List W := [inputWire8x0, inputWire8x1, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x7, inputWire8x8]
+def wireSet8t2n13 : List W := [inputWire8x0, inputWire8x1, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7]
+def wireSet8t2n14 : List W := [inputWire8x0, inputWire8x1, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n15 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x4, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n16 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x8]
+def wireSet8t2n17 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n18 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n19 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x5, inputWire8x6, inputWire8x8]
+def wireSet8t2n20 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x5, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n21 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x7, inputWire8x8]
+def wireSet8t2n22 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x6, inputWire8x7]
+def wireSet8t2n23 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x6, inputWire8x7, inputWire8x8]
+def wireSet8t2n24 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x8]
+def wireSet8t2n25 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x7, inputWire8x8]
+def wireSet8t2n26 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6]
+def wireSet8t2n27 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x8]
+def wireSet8t2n28 : List W := [inputWire8x0, inputWire8x1, inputWire8x2, inputWire8x3, inputWire8x4, inputWire8x5, inputWire8x6, inputWire8x7]
+def table8t2 : List (List W) := [wireSet8t2n0, wireSet8t2n1, wireSet8t2n2, wireSet8t2n3, wireSet8t2n4, wireSet8t2n5, wireSet8t2n6, wireSet8t2n7, wireSet8t2n8, wireSet8t2n9, wireSet8t2n10, wireSet8t2n11, wireSet8t2n12, wireSet8t2n13, wireSet8t2n14, wireSet8t2n15, wireSet8t2n16, wireSet8t2n17, wireSet8t2n18, wireSet8t2n19, wireSet8t2n20, wireSet8t2n21, wireSet8t2n22, wireSet8t2n23, wireSet8t2n24, wireSet8t2n25, wireSet8t2n26, wireSet8t2n27, wireSet8t2n28]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma tableExact8t2 : gateInputs ref8 8 9 2 = table8t2 := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H4000004008000000400000000000P0_ok : okS ref8 8 9 (1,0x4000004008000000400000000000,0) = true := by decide +kernel
+lemma gateResult8t1n0 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n0) wireSet8t1n0 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n1 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n1) wireSet8t1n1 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n2 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n2) wireSet8t1n2 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n3 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n3) wireSet8t1n3 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n4 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n4) wireSet8t1n4 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n5 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n5) wireSet8t1n5 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n6 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n6) wireSet8t1n6 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n7 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n7) wireSet8t1n7 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n8 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n8) wireSet8t1n8 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n9 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n9) wireSet8t1n9 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n10 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n10) wireSet8t1n10 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n11 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n11) wireSet8t1n11 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n12 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n12) wireSet8t1n12 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n13 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n13) wireSet8t1n13 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n14 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n14) wireSet8t1n14 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n15 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n15) wireSet8t1n15 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n16 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n16) wireSet8t1n16 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n17 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n17) wireSet8t1n17 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n18 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n18) wireSet8t1n18 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n19 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n19) wireSet8t1n19 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n20 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n20) wireSet8t1n20 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n21 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n21) wireSet8t1n21 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n22 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n22) wireSet8t1n22 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n23 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n23) wireSet8t1n23 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n24 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n24) wireSet8t1n24 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n25 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n25) wireSet8t1n25 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n26 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n26) wireSet8t1n26 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n27 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n27) wireSet8t1n27 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n28 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n28) wireSet8t1n28 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult8t1n29 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask8 - sumc wireSet8t1n29) wireSet8t1n29 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem SupportProof8T1_ok : okS ref8 8 9 (1, FF, 1) = true := by
+  apply ready_okS liveMaskExact8 bothMasksExact8 guardMaskExact8 budgetMaskExact8 tableExact8t1
+  intro v hv
+  simp only [table8t1, List.mem_cons, List.not_mem_nil, or_false] at hv
+  rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact gateResult8t1n0
+  · exact gateResult8t1n1
+  · exact gateResult8t1n2
+  · exact gateResult8t1n3
+  · exact gateResult8t1n4
+  · exact gateResult8t1n5
+  · exact gateResult8t1n6
+  · exact gateResult8t1n7
+  · exact gateResult8t1n8
+  · exact gateResult8t1n9
+  · exact gateResult8t1n10
+  · exact gateResult8t1n11
+  · exact gateResult8t1n12
+  · exact gateResult8t1n13
+  · exact gateResult8t1n14
+  · exact gateResult8t1n15
+  · exact gateResult8t1n16
+  · exact gateResult8t1n17
+  · exact gateResult8t1n18
+  · exact gateResult8t1n19
+  · exact gateResult8t1n20
+  · exact gateResult8t1n21
+  · exact gateResult8t1n22
+  · exact gateResult8t1n23
+  · exact gateResult8t1n24
+  · exact gateResult8t1n25
+  · exact gateResult8t1n26
+  · exact gateResult8t1n27
+  · exact gateResult8t1n28
+  · exact gateResult8t1n29
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H42000002200000000000000000000000000000000000P0_ok : okS ref8 8 9 (1,0x42000002200000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n0 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n0) wireSet8t2n0 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H840000040004P0_ok : okS ref8 8 9 (1,0x840000040004,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n1 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n1) wireSet8t2n1 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H2000000000000000000000000000000000000001P0_ok : okS ref8 8 9 (1,0x2000000000000000000000000000000000000001,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n2 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n2) wireSet8t2n2 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H4000000000040000000P0_ok : okS ref8 8 9 (1,0x4000000000040000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n3 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n3) wireSet8t2n3 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H40000000004000P0_ok : okS ref8 8 9 (1,0x40000000004000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n4 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n4) wireSet8t2n4 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H400000400000000P0_ok : okS ref8 8 9 (1,0x400000400000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n5 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n5) wireSet8t2n5 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H80000000400000000000000000000P0_ok : okS ref8 8 9 (1,0x80000000400000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n6 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n6) wireSet8t2n6 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H80008000000000000000P0_ok : okS ref8 8 9 (1,0x80008000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n7 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n7) wireSet8t2n7 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H100000000000P0_ok : okS ref8 8 9 (1,0x100000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n8 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n8) wireSet8t2n8 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H100000000P0_ok : okS ref8 8 9 (1,0x100000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n9 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n9) wireSet8t2n9 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H100P0_ok : okS ref8 8 9 (1,0x100,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n10 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n10) wireSet8t2n10 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H10P0_ok : okS ref8 8 9 (1,0x10,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n11 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n11) wireSet8t2n11 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H20000000000000000000000000000000000000000000P0_ok : okS ref8 8 9 (1,0x20000000000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-noncomputable def pick (d : Bool) (l : ℕ) : List Bool → List W → ℕ → (List W → Bool) → Bool
-  | [], v, c, h => anySub d l v c h
-  | _ :: _, [], c, h => Bool.rec (motive := fun _ => Bool) false (h []) (Nat.beq c l)
-  | true :: bs, w :: v, c, h => st (Nat.lor c (sp d l w.s)) fun c => pick d l bs v c fun r => h (w :: r)
-  | false :: bs, _ :: v, c, h => bif Nat.beq (Nat.lor c (cov d l v)) l then pick d l bs v c h else false
-
-lemma pick_join (d : Bool) (l : ℕ) (bs : List Bool) (v : List W) (c : ℕ) (h : List W → Bool)
-    (hp : pick d l (bs ++ [true]) v c h = false)
-    (hn : pick d l (bs ++ [false]) v c h = false) : pick d l bs v c h = false := by
-  induction bs generalizing v c h with
-  | nil =>
-    cases v with
-    | nil => exact hp
-    | cons w v =>
-      change st (Nat.lor c (sp d l w.s)) (fun c => anySub d l v c fun r => h (w :: r)) = false at hp
-      change (bif Nat.beq (Nat.lor c (cov d l v)) l then anySub d l v c h else false) = false at hn
-      change (Bool.rec (motive := fun _ => Bool) (Bool.rec (motive := fun _ => Bool) false (anySub d l v c h) (Nat.beq (Nat.lor c (cov d l v)) l)) true (st (Nat.lor c (sp d l w.s)) fun c => anySub d l v c fun r => h (w :: r)) : Bool) = false
-      rw [bR, bR, hp, Bool.cond_false]
-      exact hn
-  | cons b bs ih =>
-    cases v with
-    | nil => exact hp
-    | cons w v =>
-      cases b with
-      | false =>
-        simp only [List.cons_append, pick] at *
-        cases he : Nat.beq (Nat.lor c (cov d l v)) l <;> simp only [he, Bool.cond_false, Bool.cond_true] at hp hn ⊢
-        exact ih _ _ _ hp hn
-      | true =>
-        simp only [List.cons_append, pick, st_eq] at hp hn ⊢
-        exact ih _ _ _ hp hn
-
-noncomputable def partialChk (bs : List Bool) (E Q : List (ℕ × ℕ)) (Z K t H ph : ℕ) : Bool :=
-  (fun l => (fun m => (fun P => (fun g => (fun B => (fun p =>
-    frc (avl P m (rawL E)) (fun v => st l fun l => st m fun m => st g fun g => st B fun B => st p fun p =>
-      pick (pos t) l bs v 0 (fun r => startv l m g B K t p H ph r)))
-    (pwr E Z)) (pL (Q.map fun e => 16 + (K - e.2)))) (pL (Q.map fun _ => 16))) (PZ Q)) (mz Z)) (lz Z)
-
-lemma partial_join (bs : List Bool) {E Q : List (ℕ × ℕ)} {Z K t H ph : ℕ}
-    (hp : partialChk (bs ++ [true]) E Q Z K t H ph = false)
-    (hn : partialChk (bs ++ [false]) E Q Z K t H ph = false) : partialChk bs E Q Z K t H ph = false := by
-  simp only [partialChk, frc_eq, st_eq] at hp hn ⊢
-  exact pick_join _ _ bs _ _ _ hp hn
-
-lemma partial_okS {T : List (ℕ × ℕ)} {Z K t H ph : ℕ}
-    (h : partialChk [] [] (pr T Z) Z K t H ph = false) : okS T Z K (t,H,ph) = true := by
-  have h' : chk [] (pr T Z) Z K t H ph = false := h
-  change (!chk [] (pr T Z) Z K t H ph) = true
-  rw [h']
-  rfl
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n12 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n12) wireSet8t2n12 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem ODOE8T1H200000000000000000000000000000000P0S1_ok : partialChk [true] [] (pr ref8 8) 8 9 1 0x200000000000000000000000000000000 0 = false := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n13 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n13) wireSet8t2n13 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem ODOE8T1H200000000000000000000000000000000P0S0_ok : partialChk [false] [] (pr ref8 8) 8 9 1 0x200000000000000000000000000000000 0 = false := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n14 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n14) wireSet8t2n14 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem ODOE8T1H200000000000000000000000000000000P0SRoot_ok : partialChk [] [] (pr ref8 8) 8 9 1 0x200000000000000000000000000000000 0 = false := partial_join [] ODOE8T1H200000000000000000000000000000000P0S1_ok ODOE8T1H200000000000000000000000000000000P0S0_ok
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n15 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n15) wireSet8t2n15 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H200000000000000000000000000000000P0_ok : okS ref8 8 9 (1,0x200000000000000000000000000000000,0) = true := partial_okS ODOE8T1H200000000000000000000000000000000P0SRoot_ok
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n16 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n16) wireSet8t2n16 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H20000000000000000000000000000P0_ok : okS ref8 8 9 (1,0x20000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n17 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n17) wireSet8t2n17 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H2000000000P0_ok : okS ref8 8 9 (1,0x2000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n18 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n18) wireSet8t2n18 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H400000000000000000P0_ok : okS ref8 8 9 (1,0x400000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n19 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n19) wireSet8t2n19 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem ODOE8T1H80000000000000000000000000P0S1_ok : partialChk [true] [] (pr ref8 8) 8 9 1 0x80000000000000000000000000 0 = false := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n20 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n20) wireSet8t2n20 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem ODOE8T1H80000000000000000000000000P0S0_ok : partialChk [false] [] (pr ref8 8) 8 9 1 0x80000000000000000000000000 0 = false := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n21 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n21) wireSet8t2n21 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem ODOE8T1H80000000000000000000000000P0SRoot_ok : partialChk [] [] (pr ref8 8) 8 9 1 0x80000000000000000000000000 0 = false := partial_join [] ODOE8T1H80000000000000000000000000P0S1_ok ODOE8T1H80000000000000000000000000P0S0_ok
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n22 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n22) wireSet8t2n22 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T1H80000000000000000000000000P0_ok : okS ref8 8 9 (1,0x80000000000000000000000000,0) = true := partial_okS ODOE8T1H80000000000000000000000000P0SRoot_ok
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n23 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n23) wireSet8t2n23 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T2H1f9dffdffddffdfff5bf7fffbb73bf7bbf2bdabffbbeeaP1_ok : okS ref8 8 9 (2,0x1f9dffdffddffdfff5bf7fffbb73bf7bbf2bdabffbbeea,1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n24 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n24) wireSet8t2n24 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T2H102100000010P0_ok : okS ref8 8 9 (2,0x102100000010,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n25 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n25) wireSet8t2n25 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T2H4000004008000000400000000000P0_ok : okS ref8 8 9 (2,0x4000004008000000400000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n26 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n26) wireSet8t2n26 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T2H440000400004000P0_ok : okS ref8 8 9 (2,0x440000400004000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n27 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n27) wireSet8t2n27 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T2H840000040004P0_ok : okS ref8 8 9 (2,0x840000040004,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult8t2n28 : topC liveMask8 bothMasks8 guardMask8 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask8 - sumc wireSet8t2n28) wireSet8t2n28 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE8T2H84008000000040000000P0_ok : okS ref8 8 9 (2,0x84008000000040000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H80000000400000000000000000000P0_ok : okS ref8 8 9 (2,0x80000000400000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H100P0_ok : okS ref8 8 9 (2,0x100,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H1P0_ok : okS ref8 8 9 (2,0x1,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H20000000000000000000000000000000000000000000P0_ok : okS ref8 8 9 (2,0x20000000000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H2000000000000000000000000000000000000000000P0_ok : okS ref8 8 9 (2,0x2000000000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H2000000000000000000000000000000000000000P0_ok : okS ref8 8 9 (2,0x2000000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H2000000000000000000000000000000000000P0_ok : okS ref8 8 9 (2,0x2000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H200000000000000000000000000000000000P0_ok : okS ref8 8 9 (2,0x200000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H200000000000000000000000000000000P0_ok : okS ref8 8 9 (2,0x200000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H20000000000000000000000000000P0_ok : okS ref8 8 9 (2,0x20000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H40000000000000000000000000000000000000000000P0_ok : okS ref8 8 9 (2,0x40000000000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H400000000000000000P0_ok : okS ref8 8 9 (2,0x400000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE8T2H80000000000000000000000000P0_ok : okS ref8 8 9 (2,0x80000000000000000000000000,0) = true := by decide +kernel
+theorem SupportProof8T2_ok : okS ref8 8 9 (2, FF, 1) = true := by
+  apply ready_okS liveMaskExact8 bothMasksExact8 guardMaskExact8 budgetMaskExact8 tableExact8t2
+  intro v hv
+  simp only [table8t2, List.mem_cons, List.not_mem_nil, or_false] at hv
+  rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact gateResult8t2n0
+  · exact gateResult8t2n1
+  · exact gateResult8t2n2
+  · exact gateResult8t2n3
+  · exact gateResult8t2n4
+  · exact gateResult8t2n5
+  · exact gateResult8t2n6
+  · exact gateResult8t2n7
+  · exact gateResult8t2n8
+  · exact gateResult8t2n9
+  · exact gateResult8t2n10
+  · exact gateResult8t2n11
+  · exact gateResult8t2n12
+  · exact gateResult8t2n13
+  · exact gateResult8t2n14
+  · exact gateResult8t2n15
+  · exact gateResult8t2n16
+  · exact gateResult8t2n17
+  · exact gateResult8t2n18
+  · exact gateResult8t2n19
+  · exact gateResult8t2n20
+  · exact gateResult8t2n21
+  · exact gateResult8t2n22
+  · exact gateResult8t2n23
+  · exact gateResult8t2n24
+  · exact gateResult8t2n25
+  · exact gateResult8t2n26
+  · exact gateResult8t2n27
+  · exact gateResult8t2n28
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
@@ -5726,9 +5120,9 @@ set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
 
 theorem certificate8 (hi : ∀ e ∈ ref8, Imp [] e.1 e.2) : Imp [] 8 10 := by
-  apply imp_run [(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1f9dffdffddffdfff5bf7fffbb73bf7bbf2bdabffbbeea,1), (1,0x4000004008000000400000000000,0), (1,0x42000002200000000000000000000000000000000000,0), (1,0x840000040004,0), (1,0x2000000000000000000000000000000000000001,0), (1,0x4000000000040000000,0), (1,0x40000000004000,0), (1,0x400000400000000,0), (1,0x80000000400000000000000000000,0), (1,0x80008000000000000000,0), (1,0x100000000000,0), (1,0x100000000,0), (1,0x100,0), (1,0x10,0), (1,0x20000000000000000000000000000000000000000000,0), (1,0x200000000000000000000000000000000,0), (1,0x20000000000000000000000000000,0), (1,0x2000000000,0), (1,0x400000000000000000,0), (1,0x80000000000000000000000000,0), (2,0x1f9dffdffddffdfff5bf7fffbb73bf7bbf2bdabffbbeea,1), (2,0x102100000010,0), (2,0x4000004008000000400000000000,0), (2,0x440000400004000,0), (2,0x840000040004,0), (2,0x84008000000040000000,0), (2,0x80000000400000000000000000000,0), (2,0x100,0), (2,0x1,0), (2,0x20000000000000000000000000000000000000000000,0), (2,0x2000000000000000000000000000000000000000000,0), (2,0x2000000000000000000000000000000000000000,0), (2,0x2000000000000000000000000000000000000,0), (2,0x200000000000000000000000000000000000,0), (2,0x200000000000000000000000000000000,0), (2,0x20000000000000000000000000000,0), (2,0x40000000000000000000000000000000000000000000,0), (2,0x400000000000000000,0), (2,0x80000000000000000000000000,0), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] hi (by decide +kernel)
-  change ([(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1f9dffdffddffdfff5bf7fffbb73bf7bbf2bdabffbbeea,1), (1,0x4000004008000000400000000000,0), (1,0x42000002200000000000000000000000000000000000,0), (1,0x840000040004,0), (1,0x2000000000000000000000000000000000000001,0), (1,0x4000000000040000000,0), (1,0x40000000004000,0), (1,0x400000400000000,0), (1,0x80000000400000000000000000000,0), (1,0x80008000000000000000,0), (1,0x100000000000,0), (1,0x100000000,0), (1,0x100,0), (1,0x10,0), (1,0x20000000000000000000000000000000000000000000,0), (1,0x200000000000000000000000000000000,0), (1,0x20000000000000000000000000000,0), (1,0x2000000000,0), (1,0x400000000000000000,0), (1,0x80000000000000000000000000,0), (2,0x1f9dffdffddffdfff5bf7fffbb73bf7bbf2bdabffbbeea,1), (2,0x102100000010,0), (2,0x4000004008000000400000000000,0), (2,0x440000400004000,0), (2,0x840000040004,0), (2,0x84008000000040000000,0), (2,0x80000000400000000000000000000,0), (2,0x100,0), (2,0x1,0), (2,0x20000000000000000000000000000000000000000000,0), (2,0x2000000000000000000000000000000000000000000,0), (2,0x2000000000000000000000000000000000000000,0), (2,0x2000000000000000000000000000000000000,0), (2,0x200000000000000000000000000000000000,0), (2,0x200000000000000000000000000000000,0), (2,0x20000000000000000000000000000,0), (2,0x40000000000000000000000000000000000000000000,0), (2,0x400000000000000000,0), (2,0x80000000000000000000000000,0), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] : List (ℕ × ℕ × ℕ)).all (okS ref8 8 9) = true
-  exact (gateCons8 OE8T0H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T1H1f9dffdffddffdfff5bf7fffbb73bf7bbf2bdabffbbeeaP1_ok (gateCons8 OE8T1H4000004008000000400000000000P0_ok (gateCons8 OE8T1H42000002200000000000000000000000000000000000P0_ok (gateCons8 OE8T1H840000040004P0_ok (gateCons8 OE8T1H2000000000000000000000000000000000000001P0_ok (gateCons8 OE8T1H4000000000040000000P0_ok (gateCons8 OE8T1H40000000004000P0_ok (gateCons8 OE8T1H400000400000000P0_ok (gateCons8 OE8T1H80000000400000000000000000000P0_ok (gateCons8 OE8T1H80008000000000000000P0_ok (gateCons8 OE8T1H100000000000P0_ok (gateCons8 OE8T1H100000000P0_ok (gateCons8 OE8T1H100P0_ok (gateCons8 OE8T1H10P0_ok (gateCons8 OE8T1H20000000000000000000000000000000000000000000P0_ok (gateCons8 OE8T1H200000000000000000000000000000000P0_ok (gateCons8 OE8T1H20000000000000000000000000000P0_ok (gateCons8 OE8T1H2000000000P0_ok (gateCons8 OE8T1H400000000000000000P0_ok (gateCons8 OE8T1H80000000000000000000000000P0_ok (gateCons8 OE8T2H1f9dffdffddffdfff5bf7fffbb73bf7bbf2bdabffbbeeaP1_ok (gateCons8 OE8T2H102100000010P0_ok (gateCons8 OE8T2H4000004008000000400000000000P0_ok (gateCons8 OE8T2H440000400004000P0_ok (gateCons8 OE8T2H840000040004P0_ok (gateCons8 OE8T2H84008000000040000000P0_ok (gateCons8 OE8T2H80000000400000000000000000000P0_ok (gateCons8 OE8T2H100P0_ok (gateCons8 OE8T2H1P0_ok (gateCons8 OE8T2H20000000000000000000000000000000000000000000P0_ok (gateCons8 OE8T2H2000000000000000000000000000000000000000000P0_ok (gateCons8 OE8T2H2000000000000000000000000000000000000000P0_ok (gateCons8 OE8T2H2000000000000000000000000000000000000P0_ok (gateCons8 OE8T2H200000000000000000000000000000000000P0_ok (gateCons8 OE8T2H200000000000000000000000000000000P0_ok (gateCons8 OE8T2H20000000000000000000000000000P0_ok (gateCons8 OE8T2H40000000000000000000000000000000000000000000P0_ok (gateCons8 OE8T2H400000000000000000P0_ok (gateCons8 OE8T2H80000000000000000000000000P0_ok (gateCons8 OE8T3H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T4H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T5H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T6H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T7H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T8H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T9H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (by rfl))))))))))))))))))))))))))))))))))))))))))))))))
+  apply imp_run [(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (2,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] hi (by decide +kernel)
+  change ([(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (2,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] : List (ℕ × ℕ × ℕ)).all (okS ref8 8 9) = true
+  exact (gateCons8 OE8T0H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 SupportProof8T1_ok (gateCons8 SupportProof8T2_ok (gateCons8 OE8T3H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T4H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T5H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T6H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T7H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T8H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons8 OE8T9H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (by rfl)))))))))))
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
@@ -5738,207 +5132,109 @@ theorem OE512T0H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS ref512
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+def liveMask512 : ℕ := 0x7ffbffc000fff7ff8001ffefff0003ffdffe36d8db636d8db636d8db636d8db636d8db636d8db6
+def bothMasks512 : ℕ := 0x1ffefff0003ffdffe0007ffbffc000fff7ff8db636d8db636d8db636d8db636d8db636d8db636d80000007ffbffc000fff7ff8001ffefff0003ffdffe36d8db636d8db636d8db636d8db636d8db636d8db6
+def guardMask512 : ℕ := 0x108421084210
+def budgetMask512 : ℕ := 0x1394a5294630
+def inputWire512x0 : W := ⟨0x1ffefff000000000000000000000000000000c003000c003000c003000c003000c003000c00300000000006003000000c006000001800c000003001800000000000000036d8db6000000000000000000000, 0x8000, 0x0, 0x8000, 0x4⟩
+def inputWire512x1 : W := ⟨0x1ffe000000000000000000000000000007ff880220088022008802200880220088022008802200800000021410a0000428214000085042800010a08500000db60000000000000036d800036d80000000000, 0x40000000, 0x0, 0x40000000, 0x8⟩
+def inputWire512x2 : W := ⟨0xfff00000000000000003ffc0000000000410104041010404101040410104041010404101040000000109084800021210900004242120000848424000000036d800000000000000db6000000036d8000, 0x2000000, 0x0, 0x2000000, 0x7⟩
+def inputWire512x3 : W := ⟨0x3ffdffe0000000000000000000018006001800600180060018006001800600180060000000001800c0000030018000006003000000c006000000000000000000000036d8db600000000000000, 0x10000000000, 0x0, 0x10000000000, 0x3⟩
+def inputWire512x4 : W := ⟨0x3ffc0000007ff8000000fff000012404901240490124049012404901240490124049000000044022000008804400001100880000220110036d8000000000036d8000000000000000000000000, 0x800000000, 0x0, 0x800000000, 0x9⟩
+def inputWire512x5 : W := ⟨0x1ffe000000000000000000000800200080020008002000800200080020008002000000000a285140001450a2800028a145000051428a00000000000db60000db600000000000db60000db6, 0x100000, 0x0, 0x100000, 0x6⟩
+def inputWire512x6 : W := ⟨0x7ffbffc000000000003000c003000c003000c003000c003000c003000c0000000006003000000c006000001800c0000030018000000000000000000000000000036d8db60000000, 0x400, 0x0, 0x400, 0x2⟩
+def inputWire512x7 : W := ⟨0xfff7ff8006001800600180060018006001800600180060018000000001800c0000030018000006003000000c0060000000000000000000000000000000000036d8db6, 0x20, 0x0, 0x20, 0x1⟩
+def inputWire512x8 : W := ⟨0x7803c00000f007800001e00f000003c01e0036d8db636d8db60000000000000000000000000000, 0x1, 0x0, 0x1, 0x5⟩
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE512T1H1ffeffdffeb7fdbfbff26fe4bffbff0ff97ffffe5fe9dbP1_ok : okS ref512 512 10 (1,0x1ffeffdffeb7fdbfbff26fe4bffbff0ff97ffffe5fe9db,1) = true := by decide +kernel
+lemma liveMaskExact512 : lz 512 = liveMask512 := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma bothMasksExact512 : mz 512 = bothMasks512 := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma guardMaskExact512 : pL ((pr ref512 512).map fun _ => 16) = guardMask512 := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma budgetMaskExact512 : pL ((pr ref512 512).map fun e => 16 + (10 - e.2)) = budgetMask512 := by decide +kernel
+def wireSet512t1n0 : List W := [inputWire512x0, inputWire512x2, inputWire512x3, inputWire512x4, inputWire512x5, inputWire512x6, inputWire512x7]
+def wireSet512t1n1 : List W := [inputWire512x0, inputWire512x1, inputWire512x3, inputWire512x4, inputWire512x5, inputWire512x6, inputWire512x7]
+def wireSet512t1n2 : List W := [inputWire512x0, inputWire512x1, inputWire512x2, inputWire512x3, inputWire512x5, inputWire512x6, inputWire512x7]
+def wireSet512t1n3 : List W := [inputWire512x0, inputWire512x1, inputWire512x2, inputWire512x3, inputWire512x4, inputWire512x6, inputWire512x7]
+def wireSet512t1n4 : List W := [inputWire512x0, inputWire512x1, inputWire512x2, inputWire512x3, inputWire512x4, inputWire512x5, inputWire512x6, inputWire512x7]
+def table512t1 : List (List W) := [wireSet512t1n0, wireSet512t1n1, wireSet512t1n2, wireSet512t1n3, wireSet512t1n4]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma tableExact512t1 : gateInputs ref512 512 10 1 = table512t1 := by decide +kernel
+def wireSet512t2n0 : List W := [inputWire512x0, inputWire512x2, inputWire512x3, inputWire512x4, inputWire512x5, inputWire512x6, inputWire512x7]
+def wireSet512t2n1 : List W := [inputWire512x0, inputWire512x1, inputWire512x3, inputWire512x4, inputWire512x5, inputWire512x6, inputWire512x7]
+def wireSet512t2n2 : List W := [inputWire512x0, inputWire512x1, inputWire512x2, inputWire512x3, inputWire512x5, inputWire512x6, inputWire512x7]
+def wireSet512t2n3 : List W := [inputWire512x0, inputWire512x1, inputWire512x2, inputWire512x3, inputWire512x4, inputWire512x6, inputWire512x7]
+def wireSet512t2n4 : List W := [inputWire512x0, inputWire512x1, inputWire512x2, inputWire512x3, inputWire512x4, inputWire512x5, inputWire512x6, inputWire512x7]
+def table512t2 : List (List W) := [wireSet512t2n0, wireSet512t2n1, wireSet512t2n2, wireSet512t2n3, wireSet512t2n4]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma tableExact512t2 : gateInputs ref512 512 10 2 = table512t2 := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE512T1H2000080000000000000000009000000000000000P0_ok : okS ref512 512 10 (1,0x2000080000000000000000009000000000000000,0) = true := by decide +kernel
+lemma gateResult512t1n0 : topC liveMask512 bothMasks512 guardMask512 10 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 10 1 (budgetMask512 - sumc wireSet512t1n0) wireSet512t1n0 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult512t1n1 : topC liveMask512 bothMasks512 guardMask512 10 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 10 1 (budgetMask512 - sumc wireSet512t1n1) wireSet512t1n1 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult512t1n2 : topC liveMask512 bothMasks512 guardMask512 10 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 10 1 (budgetMask512 - sumc wireSet512t1n2) wireSet512t1n2 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult512t1n3 : topC liveMask512 bothMasks512 guardMask512 10 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 10 1 (budgetMask512 - sumc wireSet512t1n3) wireSet512t1n3 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult512t1n4 : topC liveMask512 bothMasks512 guardMask512 10 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 10 1 (budgetMask512 - sumc wireSet512t1n4) wireSet512t1n4 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem SupportProof512T1_ok : okS ref512 512 10 (1, FF, 1) = true := by
+  apply ready_okS liveMaskExact512 bothMasksExact512 guardMaskExact512 budgetMaskExact512 tableExact512t1
+  intro v hv
+  simp only [table512t1, List.mem_cons, List.not_mem_nil, or_false] at hv
+  rcases hv with rfl | rfl | rfl | rfl | rfl
+  · exact gateResult512t1n0
+  · exact gateResult512t1n1
+  · exact gateResult512t1n2
+  · exact gateResult512t1n3
+  · exact gateResult512t1n4
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE512T1H400000000004000000000001200000P0_ok : okS ref512 512 10 (1,0x400000000004000000000001200000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult512t2n0 : topC liveMask512 bothMasks512 guardMask512 10 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 10 2 (budgetMask512 - sumc wireSet512t2n0) wireSet512t2n0 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE512T1H900000000004000000000000004P0_ok : okS ref512 512 10 (1,0x900000000004000000000000004,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult512t2n1 : topC liveMask512 bothMasks512 guardMask512 10 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 10 2 (budgetMask512 - sumc wireSet512t2n1) wireSet512t2n1 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE512T1H10000000000000000001000P0_ok : okS ref512 512 10 (1,0x10000000000000000001000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult512t2n2 : topC liveMask512 bothMasks512 guardMask512 10 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 10 2 (budgetMask512 - sumc wireSet512t2n2) wireSet512t2n2 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE512T1H1000000000000080000000000000000000000P0_ok : okS ref512 512 10 (1,0x1000000000000080000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult512t2n3 : topC liveMask512 bothMasks512 guardMask512 10 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 10 2 (budgetMask512 - sumc wireSet512t2n3) wireSet512t2n3 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE512T1H200000000000000000000000000000020P0_ok : okS ref512 512 10 (1,0x200000000000000000000000000000020,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult512t2n4 : topC liveMask512 bothMasks512 guardMask512 10 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 10 2 (budgetMask512 - sumc wireSet512t2n4) wireSet512t2n4 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE512T1H4800000000000P0_ok : okS ref512 512 10 (1,0x4800000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H90000000000000000000000000P0_ok : okS ref512 512 10 (1,0x90000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H1000000000000000000000000000000000000000000P0_ok : okS ref512 512 10 (1,0x1000000000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H100000000000000000000000P0_ok : okS ref512 512 10 (1,0x100000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H20000000000000000000000P0_ok : okS ref512 512 10 (1,0x20000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H2000000000000000P0_ok : okS ref512 512 10 (1,0x2000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H2000000000000P0_ok : okS ref512 512 10 (1,0x2000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H200P0_ok : okS ref512 512 10 (1,0x200,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H400000000000000000000000000000000000P0_ok : okS ref512 512 10 (1,0x400000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H40000000000000000000000000000000P0_ok : okS ref512 512 10 (1,0x40000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H400000000000000000000000000P0_ok : okS ref512 512 10 (1,0x400000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H4000000000000000000000P0_ok : okS ref512 512 10 (1,0x4000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H400P0_ok : okS ref512 512 10 (1,0x400,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T1H800000P0_ok : okS ref512 512 10 (1,0x800000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H1ffeffdffeb7fdbfbff26fe4bffbff0ff97ffffe5fe9dbP1_ok : okS ref512 512 10 (2,0x1ffeffdffeb7fdbfbff26fe4bffbff0ff97ffffe5fe9db,1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H1000001000000000000180000000000000000000000P0_ok : okS ref512 512 10 (2,0x1000001000000000000180000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H2000080000000000000000009000000000000000P0_ok : okS ref512 512 10 (2,0x2000080000000000000000009000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H40000000000000000006800000000000P0_ok : okS ref512 512 10 (2,0x40000000000000000006800000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H400000000004000000000001200000P0_ok : okS ref512 512 10 (2,0x400000000004000000000001200000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H400004000000000000000000600P0_ok : okS ref512 512 10 (2,0x400004000000000000000000600,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H400200000000000000000000000000800020P0_ok : okS ref512 512 10 (2,0x400200000000000000000000000000800020,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H900000000004000000000000004P0_ok : okS ref512 512 10 (2,0x900000000004000000000000004,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H10000000000000000001000P0_ok : okS ref512 512 10 (2,0x10000000000000000001000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H10000000000000000000000000P0_ok : okS ref512 512 10 (2,0x10000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H20000000000000000000000P0_ok : okS ref512 512 10 (2,0x20000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H2000000000000000P0_ok : okS ref512 512 10 (2,0x2000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE512T2H80000000000000000000000000P0_ok : okS ref512 512 10 (2,0x80000000000000000000000000,0) = true := by decide +kernel
+theorem SupportProof512T2_ok : okS ref512 512 10 (2, FF, 1) = true := by
+  apply ready_okS liveMaskExact512 bothMasksExact512 guardMaskExact512 budgetMaskExact512 tableExact512t2
+  intro v hv
+  simp only [table512t2, List.mem_cons, List.not_mem_nil, or_false] at hv
+  rcases hv with rfl | rfl | rfl | rfl | rfl
+  · exact gateResult512t2n0
+  · exact gateResult512t2n1
+  · exact gateResult512t2n2
+  · exact gateResult512t2n3
+  · exact gateResult512t2n4
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
@@ -5997,9 +5293,9 @@ set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
 
 theorem certificate512 (hi : ∀ e ∈ ref512, Imp [] e.1 e.2) : Imp [] 512 11 := by
-  apply imp_run [(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1ffeffdffeb7fdbfbff26fe4bffbff0ff97ffffe5fe9db,1), (1,0x2000080000000000000000009000000000000000,0), (1,0x400000000004000000000001200000,0), (1,0x900000000004000000000000004,0), (1,0x10000000000000000001000,0), (1,0x1000000000000080000000000000000000000,0), (1,0x200000000000000000000000000000020,0), (1,0x4800000000000,0), (1,0x90000000000000000000000000,0), (1,0x1000000000000000000000000000000000000000000,0), (1,0x100000000000000000000000,0), (1,0x20000000000000000000000,0), (1,0x2000000000000000,0), (1,0x2000000000000,0), (1,0x200,0), (1,0x400000000000000000000000000000000000,0), (1,0x40000000000000000000000000000000,0), (1,0x400000000000000000000000000,0), (1,0x4000000000000000000000,0), (1,0x400,0), (1,0x800000,0), (2,0x1ffeffdffeb7fdbfbff26fe4bffbff0ff97ffffe5fe9db,1), (2,0x1000001000000000000180000000000000000000000,0), (2,0x2000080000000000000000009000000000000000,0), (2,0x40000000000000000006800000000000,0), (2,0x400000000004000000000001200000,0), (2,0x400004000000000000000000600,0), (2,0x400200000000000000000000000000800020,0), (2,0x900000000004000000000000004,0), (2,0x10000000000000000001000,0), (2,0x10000000000000000000000000,0), (2,0x20000000000000000000000,0), (2,0x2000000000000000,0), (2,0x80000000000000000000000000,0), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (10,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] hi (by decide +kernel)
-  change ([(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1ffeffdffeb7fdbfbff26fe4bffbff0ff97ffffe5fe9db,1), (1,0x2000080000000000000000009000000000000000,0), (1,0x400000000004000000000001200000,0), (1,0x900000000004000000000000004,0), (1,0x10000000000000000001000,0), (1,0x1000000000000080000000000000000000000,0), (1,0x200000000000000000000000000000020,0), (1,0x4800000000000,0), (1,0x90000000000000000000000000,0), (1,0x1000000000000000000000000000000000000000000,0), (1,0x100000000000000000000000,0), (1,0x20000000000000000000000,0), (1,0x2000000000000000,0), (1,0x2000000000000,0), (1,0x200,0), (1,0x400000000000000000000000000000000000,0), (1,0x40000000000000000000000000000000,0), (1,0x400000000000000000000000000,0), (1,0x4000000000000000000000,0), (1,0x400,0), (1,0x800000,0), (2,0x1ffeffdffeb7fdbfbff26fe4bffbff0ff97ffffe5fe9db,1), (2,0x1000001000000000000180000000000000000000000,0), (2,0x2000080000000000000000009000000000000000,0), (2,0x40000000000000000006800000000000,0), (2,0x400000000004000000000001200000,0), (2,0x400004000000000000000000600,0), (2,0x400200000000000000000000000000800020,0), (2,0x900000000004000000000000004,0), (2,0x10000000000000000001000,0), (2,0x10000000000000000000000000,0), (2,0x20000000000000000000000,0), (2,0x2000000000000000,0), (2,0x80000000000000000000000000,0), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (10,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] : List (ℕ × ℕ × ℕ)).all (okS ref512 512 10) = true
-  exact (gateCons512 OE512T0H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T1H1ffeffdffeb7fdbfbff26fe4bffbff0ff97ffffe5fe9dbP1_ok (gateCons512 OE512T1H2000080000000000000000009000000000000000P0_ok (gateCons512 OE512T1H400000000004000000000001200000P0_ok (gateCons512 OE512T1H900000000004000000000000004P0_ok (gateCons512 OE512T1H10000000000000000001000P0_ok (gateCons512 OE512T1H1000000000000080000000000000000000000P0_ok (gateCons512 OE512T1H200000000000000000000000000000020P0_ok (gateCons512 OE512T1H4800000000000P0_ok (gateCons512 OE512T1H90000000000000000000000000P0_ok (gateCons512 OE512T1H1000000000000000000000000000000000000000000P0_ok (gateCons512 OE512T1H100000000000000000000000P0_ok (gateCons512 OE512T1H20000000000000000000000P0_ok (gateCons512 OE512T1H2000000000000000P0_ok (gateCons512 OE512T1H2000000000000P0_ok (gateCons512 OE512T1H200P0_ok (gateCons512 OE512T1H400000000000000000000000000000000000P0_ok (gateCons512 OE512T1H40000000000000000000000000000000P0_ok (gateCons512 OE512T1H400000000000000000000000000P0_ok (gateCons512 OE512T1H4000000000000000000000P0_ok (gateCons512 OE512T1H400P0_ok (gateCons512 OE512T1H800000P0_ok (gateCons512 OE512T2H1ffeffdffeb7fdbfbff26fe4bffbff0ff97ffffe5fe9dbP1_ok (gateCons512 OE512T2H1000001000000000000180000000000000000000000P0_ok (gateCons512 OE512T2H2000080000000000000000009000000000000000P0_ok (gateCons512 OE512T2H40000000000000000006800000000000P0_ok (gateCons512 OE512T2H400000000004000000000001200000P0_ok (gateCons512 OE512T2H400004000000000000000000600P0_ok (gateCons512 OE512T2H400200000000000000000000000000800020P0_ok (gateCons512 OE512T2H900000000004000000000000004P0_ok (gateCons512 OE512T2H10000000000000000001000P0_ok (gateCons512 OE512T2H10000000000000000000000000P0_ok (gateCons512 OE512T2H20000000000000000000000P0_ok (gateCons512 OE512T2H2000000000000000P0_ok (gateCons512 OE512T2H80000000000000000000000000P0_ok (gateCons512 OE512T3H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T4H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T5H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T6H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T7H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T8H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T9H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T10H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (by rfl))))))))))))))))))))))))))))))))))))))))))))
+  apply imp_run [(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (2,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (10,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] hi (by decide +kernel)
+  change ([(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (2,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (10,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] : List (ℕ × ℕ × ℕ)).all (okS ref512 512 10) = true
+  exact (gateCons512 OE512T0H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 SupportProof512T1_ok (gateCons512 SupportProof512T2_ok (gateCons512 OE512T3H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T4H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T5H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T6H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T7H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T8H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T9H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons512 OE512T10H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (by rfl))))))))))))
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
@@ -6009,357 +5305,308 @@ theorem OE528T0H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok : okS ref528
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+def liveMask528 : ℕ := 0x7f83fc0000ff07f80001fe0ff00003fc1fe0000000000000036d8db636d8db636d8db636d8db6
+def bothMasks528 : ℕ := 0x1fe0ff00003fc1fe00007f83fc0000ff07f800000000000000db636d8db636d8db636d8db636d800000007f83fc0000ff07f80001fe0ff00003fc1fe0000000000000036d8db636d8db636d8db636d8db6
+def guardMask528 : ℕ := 0x8421084210
+def budgetMask528 : ℕ := 0x9ca5294a31
+def inputWire528x0 : W := ⟨0x1fe0ff00000000000000000000000000000000000000000000c003000c003000c003000c00300000000006003000000c006000001800c000003001800000000000000036d8db6000000000000000000000, 0x400, 0x0, 0x400, 0x4⟩
+def inputWire528x1 : W := ⟨0x1fe0000000000000000000000000000007f800000000000000802200880220088022008802200800000001400a0000028014000005002800000a005000000000000000000000036d800036d80000000000, 0x2000000, 0x0, 0x2000000, 0x8⟩
+def inputWire528x2 : W := ⟨0xff000000000000000003fc00000000000000000000000041010404101040410104041010400000000090048000012009000002401200000480240000000000000000000000000db6000000036d8000, 0x100000, 0x0, 0x100000, 0x7⟩
+def inputWire528x3 : W := ⟨0x3fc1fe0000000000000000000000000000000000180060018006001800600180060000000001800c0000030018000006003000000c006000000000000000000000036d8db600000000000000, 0x800000000, 0x0, 0x800000000, 0x3⟩
+def inputWire528x4 : W := ⟨0x3fc00000007f80000000ff00000000000000000012404901240490124049012404900000000400200000080040000010008000002001000000000000000036d8000000000000000000000000, 0x40000000, 0x0, 0x40000000, 0x9⟩
+def inputWire528x5 : W := ⟨0x1fe000000000000000000000000000000000008002000800200080020008002000000000228114000045022800008a045000011408a000000000000000000db600000000000db60000db6, 0x8000, 0x0, 0x8000, 0x6⟩
+def inputWire528x6 : W := ⟨0x7f83fc00000000000000000000000003000c003000c003000c003000c0000000006003000000c006000001800c0000030018000000000000000000000000000036d8db60000000, 0x20, 0x0, 0x20, 0x2⟩
+def inputWire528x7 : W := ⟨0xff07f8000000000000000060018006001800600180060018000000001800c0000030018000006003000000c0060000000000000000000000000000000000036d8db6, 0x1, 0x0, 0x1, 0x1⟩
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H1ff77efeef9fdfb3bbb6effeeffbfbfbfbfeffeffffddfP1_ok : okS ref528 528 9 (1,0x1ff77efeef9fdfb3bbb6effeeffbfbfbfbfeffeffffddf,1) = true := by decide +kernel
+lemma liveMaskExact528 : lz 528 = liveMask528 := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma bothMasksExact528 : mz 528 = bothMasks528 := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma guardMaskExact528 : pL ((pr ref528 528).map fun _ => 16) = guardMask528 := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma budgetMaskExact528 : pL ((pr ref528 528).map fun e => 16 + (9 - e.2)) = budgetMask528 := by decide +kernel
+def wireSet528t1n0 : List W := [inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t1n1 : List W := [inputWire528x1, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t1n2 : List W := [inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t1n3 : List W := [inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x6, inputWire528x7]
+def wireSet528t1n4 : List W := [inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t1n5 : List W := [inputWire528x0, inputWire528x2, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t1n6 : List W := [inputWire528x0, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x7]
+def wireSet528t1n7 : List W := [inputWire528x0, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6]
+def wireSet528t1n8 : List W := [inputWire528x0, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t1n9 : List W := [inputWire528x0, inputWire528x1, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t1n10 : List W := [inputWire528x0, inputWire528x1, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x7]
+def wireSet528t1n11 : List W := [inputWire528x0, inputWire528x1, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6]
+def wireSet528t1n12 : List W := [inputWire528x0, inputWire528x1, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t1n13 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t1n14 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x4, inputWire528x6, inputWire528x7]
+def wireSet528t1n15 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t1n16 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x5, inputWire528x7]
+def wireSet528t1n17 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x5, inputWire528x6]
+def wireSet528t1n18 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t1n19 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x7]
+def wireSet528t1n20 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x6]
+def wireSet528t1n21 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x6, inputWire528x7]
+def wireSet528t1n22 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x7]
+def wireSet528t1n23 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6]
+def wireSet528t1n24 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def table528t1 : List (List W) := [wireSet528t1n0, wireSet528t1n1, wireSet528t1n2, wireSet528t1n3, wireSet528t1n4, wireSet528t1n5, wireSet528t1n6, wireSet528t1n7, wireSet528t1n8, wireSet528t1n9, wireSet528t1n10, wireSet528t1n11, wireSet528t1n12, wireSet528t1n13, wireSet528t1n14, wireSet528t1n15, wireSet528t1n16, wireSet528t1n17, wireSet528t1n18, wireSet528t1n19, wireSet528t1n20, wireSet528t1n21, wireSet528t1n22, wireSet528t1n23, wireSet528t1n24]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma tableExact528t1 : gateInputs ref528 528 9 1 = table528t1 := by decide +kernel
+def wireSet528t2n0 : List W := [inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t2n1 : List W := [inputWire528x1, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t2n2 : List W := [inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t2n3 : List W := [inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x6, inputWire528x7]
+def wireSet528t2n4 : List W := [inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t2n5 : List W := [inputWire528x0, inputWire528x2, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t2n6 : List W := [inputWire528x0, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x7]
+def wireSet528t2n7 : List W := [inputWire528x0, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6]
+def wireSet528t2n8 : List W := [inputWire528x0, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t2n9 : List W := [inputWire528x0, inputWire528x1, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t2n10 : List W := [inputWire528x0, inputWire528x1, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x7]
+def wireSet528t2n11 : List W := [inputWire528x0, inputWire528x1, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6]
+def wireSet528t2n12 : List W := [inputWire528x0, inputWire528x1, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t2n13 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t2n14 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x4, inputWire528x6, inputWire528x7]
+def wireSet528t2n15 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t2n16 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x5, inputWire528x7]
+def wireSet528t2n17 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x5, inputWire528x6]
+def wireSet528t2n18 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x5, inputWire528x6, inputWire528x7]
+def wireSet528t2n19 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x7]
+def wireSet528t2n20 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x6]
+def wireSet528t2n21 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x6, inputWire528x7]
+def wireSet528t2n22 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x7]
+def wireSet528t2n23 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6]
+def wireSet528t2n24 : List W := [inputWire528x0, inputWire528x1, inputWire528x2, inputWire528x3, inputWire528x4, inputWire528x5, inputWire528x6, inputWire528x7]
+def table528t2 : List (List W) := [wireSet528t2n0, wireSet528t2n1, wireSet528t2n2, wireSet528t2n3, wireSet528t2n4, wireSet528t2n5, wireSet528t2n6, wireSet528t2n7, wireSet528t2n8, wireSet528t2n9, wireSet528t2n10, wireSet528t2n11, wireSet528t2n12, wireSet528t2n13, wireSet528t2n14, wireSet528t2n15, wireSet528t2n16, wireSet528t2n17, wireSet528t2n18, wireSet528t2n19, wireSet528t2n20, wireSet528t2n21, wireSet528t2n22, wireSet528t2n23, wireSet528t2n24]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma tableExact528t2 : gateInputs ref528 528 9 2 = table528t2 := by decide +kernel
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem ODOE528T1H10000000000000000000000000000000000000000P0S1_ok : partialChk [true] [] (pr ref528 528) 528 9 1 0x10000000000000000000000000000000000000000 0 = false := by decide +kernel
+lemma gateResult528t1n0 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n0) wireSet528t1n0 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n1 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n1) wireSet528t1n1 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n2 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n2) wireSet528t1n2 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n3 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n3) wireSet528t1n3 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n4 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n4) wireSet528t1n4 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n5 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n5) wireSet528t1n5 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n6 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n6) wireSet528t1n6 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n7 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n7) wireSet528t1n7 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n8 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n8) wireSet528t1n8 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n9 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n9) wireSet528t1n9 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n10 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n10) wireSet528t1n10 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n11 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n11) wireSet528t1n11 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n12 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n12) wireSet528t1n12 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n13 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n13) wireSet528t1n13 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n14 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n14) wireSet528t1n14 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n15 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n15) wireSet528t1n15 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n16 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n16) wireSet528t1n16 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n17 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n17) wireSet528t1n17 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n18 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n18) wireSet528t1n18 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n19 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n19) wireSet528t1n19 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n20 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n20) wireSet528t1n20 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n21 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n21) wireSet528t1n21 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n22 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n22) wireSet528t1n22 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n23 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n23) wireSet528t1n23 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma gateResult528t1n24 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 1 (budgetMask528 - sumc wireSet528t1n24) wireSet528t1n24 = false := by decide +kernel
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem SupportProof528T1_ok : okS ref528 528 9 (1, FF, 1) = true := by
+  apply ready_okS liveMaskExact528 bothMasksExact528 guardMaskExact528 budgetMaskExact528 tableExact528t1
+  intro v hv
+  simp only [table528t1, List.mem_cons, List.not_mem_nil, or_false] at hv
+  rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact gateResult528t1n0
+  · exact gateResult528t1n1
+  · exact gateResult528t1n2
+  · exact gateResult528t1n3
+  · exact gateResult528t1n4
+  · exact gateResult528t1n5
+  · exact gateResult528t1n6
+  · exact gateResult528t1n7
+  · exact gateResult528t1n8
+  · exact gateResult528t1n9
+  · exact gateResult528t1n10
+  · exact gateResult528t1n11
+  · exact gateResult528t1n12
+  · exact gateResult528t1n13
+  · exact gateResult528t1n14
+  · exact gateResult528t1n15
+  · exact gateResult528t1n16
+  · exact gateResult528t1n17
+  · exact gateResult528t1n18
+  · exact gateResult528t1n19
+  · exact gateResult528t1n20
+  · exact gateResult528t1n21
+  · exact gateResult528t1n22
+  · exact gateResult528t1n23
+  · exact gateResult528t1n24
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem ODOE528T1H10000000000000000000000000000000000000000P0S0_ok : partialChk [false] [] (pr ref528 528) 528 9 1 0x10000000000000000000000000000000000000000 0 = false := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n0 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n0) wireSet528t2n0 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem ODOE528T1H10000000000000000000000000000000000000000P0SRoot_ok : partialChk [] [] (pr ref528 528) 528 9 1 0x10000000000000000000000000000000000000000 0 = false := partial_join [] ODOE528T1H10000000000000000000000000000000000000000P0S1_ok ODOE528T1H10000000000000000000000000000000000000000P0S0_ok
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n1 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n1) wireSet528t2n1 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H10000000000000000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x10000000000000000000000000000000000000000,0) = true := partial_okS ODOE528T1H10000000000000000000000000000000000000000P0SRoot_ok
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n2 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n2) wireSet528t2n2 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H100000000000000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x100000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n3 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n3) wireSet528t2n3 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H10000000000000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x10000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n4 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n4) wireSet528t2n4 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H100000000000000000000000000P0_ok : okS ref528 528 9 (1,0x100000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n5 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n5) wireSet528t2n5 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H10000000000000000000000000P0_ok : okS ref528 528 9 (1,0x10000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n6 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n6) wireSet528t2n6 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H10000000000000000000000P0_ok : okS ref528 528 9 (1,0x10000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n7 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n7) wireSet528t2n7 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H1000000000000000000000P0_ok : okS ref528 528 9 (1,0x1000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n8 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n8) wireSet528t2n8 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H10000000000P0_ok : okS ref528 528 9 (1,0x10000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n9 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n9) wireSet528t2n9 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H10000000P0_ok : okS ref528 528 9 (1,0x10000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n10 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n10) wireSet528t2n10 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H200000000000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x200000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n11 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n11) wireSet528t2n11 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H2000000000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x2000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n12 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n12) wireSet528t2n12 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H200P0_ok : okS ref528 528 9 (1,0x200,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n13 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n13) wireSet528t2n13 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H20P0_ok : okS ref528 528 9 (1,0x20,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n14 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n14) wireSet528t2n14 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H400000000000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x400000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n15 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n15) wireSet528t2n15 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H40000000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x40000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n16 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n16) wireSet528t2n16 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H4000000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x4000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n17 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n17) wireSet528t2n17 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H400000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x400000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n18 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n18) wireSet528t2n18 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H40000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x40000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n19 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n19) wireSet528t2n19 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H4000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x4000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n20 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n20) wireSet528t2n20 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H4000000000000000000P0_ok : okS ref528 528 9 (1,0x4000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n21 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n21) wireSet528t2n21 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H40000000000000000P0_ok : okS ref528 528 9 (1,0x40000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n22 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n22) wireSet528t2n22 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H400000000000000P0_ok : okS ref528 528 9 (1,0x400000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n23 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n23) wireSet528t2n23 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H4000000000000P0_ok : okS ref528 528 9 (1,0x4000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
+lemma gateResult528t2n24 : topC liveMask528 bothMasks528 guardMask528 9 0x1fffffffffffffffffffffffffffffffffffffffffffff 1 9 2 (budgetMask528 - sumc wireSet528t2n24) wireSet528t2n24 = false := by decide +kernel
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-theorem OE528T1H8000000000000000000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x8000000000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T1H800000000000000000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x800000000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T1H8000000000000000000000000000000P0_ok : okS ref528 528 9 (1,0x8000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T1H800000000000000000000000000P0_ok : okS ref528 528 9 (1,0x800000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H1ff77efeef9fdfb3bbb6effeeffbfbfbfbfeffeffffddfP1_ok : okS ref528 528 9 (2,0x1ff77efeef9fdfb3bbb6effeeffbfbfbfbfeffeffffddf,1) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H10000000000000000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x10000000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H100000000000000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x100000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H10000000000000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x10000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H100000000000000000000000000P0_ok : okS ref528 528 9 (2,0x100000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H10000000000000000000000000P0_ok : okS ref528 528 9 (2,0x10000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H10000000000000000000000P0_ok : okS ref528 528 9 (2,0x10000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H1000000000000000000000P0_ok : okS ref528 528 9 (2,0x1000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H10000000000P0_ok : okS ref528 528 9 (2,0x10000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H10000000P0_ok : okS ref528 528 9 (2,0x10000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H200000000000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x200000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H2000000000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x2000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H200P0_ok : okS ref528 528 9 (2,0x200,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H20P0_ok : okS ref528 528 9 (2,0x20,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H400000000000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x400000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H40000000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x40000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H4000000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x4000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H400000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x400000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H40000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x40000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H4000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x4000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H4000000000000000000P0_ok : okS ref528 528 9 (2,0x4000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H40000000000000000P0_ok : okS ref528 528 9 (2,0x40000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H400000000000000P0_ok : okS ref528 528 9 (2,0x400000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H4000000000000P0_ok : okS ref528 528 9 (2,0x4000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H8000000000000000000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x8000000000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H800000000000000000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x800000000000000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H8000000000000000000000000000000P0_ok : okS ref528 528 9 (2,0x8000000000000000000000000000000,0) = true := by decide +kernel
-end PEqualNP.Outside.V_meta_123857__k12.Ordered
-
-namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-theorem OE528T2H800000000000000000000000000P0_ok : okS ref528 528 9 (2,0x800000000000000000000000000,0) = true := by decide +kernel
+theorem SupportProof528T2_ok : okS ref528 528 9 (2, FF, 1) = true := by
+  apply ready_okS liveMaskExact528 bothMasksExact528 guardMaskExact528 budgetMaskExact528 tableExact528t2
+  intro v hv
+  simp only [table528t2, List.mem_cons, List.not_mem_nil, or_false] at hv
+  rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact gateResult528t2n0
+  · exact gateResult528t2n1
+  · exact gateResult528t2n2
+  · exact gateResult528t2n3
+  · exact gateResult528t2n4
+  · exact gateResult528t2n5
+  · exact gateResult528t2n6
+  · exact gateResult528t2n7
+  · exact gateResult528t2n8
+  · exact gateResult528t2n9
+  · exact gateResult528t2n10
+  · exact gateResult528t2n11
+  · exact gateResult528t2n12
+  · exact gateResult528t2n13
+  · exact gateResult528t2n14
+  · exact gateResult528t2n15
+  · exact gateResult528t2n16
+  · exact gateResult528t2n17
+  · exact gateResult528t2n18
+  · exact gateResult528t2n19
+  · exact gateResult528t2n20
+  · exact gateResult528t2n21
+  · exact gateResult528t2n22
+  · exact gateResult528t2n23
+  · exact gateResult528t2n24
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
@@ -6412,998 +5659,69 @@ set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
 
 theorem certificate528 (hi : ∀ e ∈ ref528, Imp [] e.1 e.2) : Imp [] 528 10 := by
-  apply imp_run [(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1ff77efeef9fdfb3bbb6effeeffbfbfbfbfeffeffffddf,1), (1,0x10000000000000000000000000000000000000000,0), (1,0x100000000000000000000000000000000000000,0), (1,0x10000000000000000000000000000000000000,0), (1,0x100000000000000000000000000,0), (1,0x10000000000000000000000000,0), (1,0x10000000000000000000000,0), (1,0x1000000000000000000000,0), (1,0x10000000000,0), (1,0x10000000,0), (1,0x200000000000000000000000000000000000,0), (1,0x2000000000000000000000000000000000,0), (1,0x200,0), (1,0x20,0), (1,0x400000000000000000000000000000000000,0), (1,0x40000000000000000000000000000000,0), (1,0x4000000000000000000000000000000,0), (1,0x400000000000000000000000000000,0), (1,0x40000000000000000000000000000,0), (1,0x4000000000000000000000000000,0), (1,0x4000000000000000000,0), (1,0x40000000000000000,0), (1,0x400000000000000,0), (1,0x4000000000000,0), (1,0x8000000000000000000000000000000000000000000,0), (1,0x800000000000000000000000000000000000000000,0), (1,0x8000000000000000000000000000000,0), (1,0x800000000000000000000000000,0), (2,0x1ff77efeef9fdfb3bbb6effeeffbfbfbfbfeffeffffddf,1), (2,0x10000000000000000000000000000000000000000,0), (2,0x100000000000000000000000000000000000000,0), (2,0x10000000000000000000000000000000000000,0), (2,0x100000000000000000000000000,0), (2,0x10000000000000000000000000,0), (2,0x10000000000000000000000,0), (2,0x1000000000000000000000,0), (2,0x10000000000,0), (2,0x10000000,0), (2,0x200000000000000000000000000000000000,0), (2,0x2000000000000000000000000000000000,0), (2,0x200,0), (2,0x20,0), (2,0x400000000000000000000000000000000000,0), (2,0x40000000000000000000000000000000,0), (2,0x4000000000000000000000000000000,0), (2,0x400000000000000000000000000000,0), (2,0x40000000000000000000000000000,0), (2,0x4000000000000000000000000000,0), (2,0x4000000000000000000,0), (2,0x40000000000000000,0), (2,0x400000000000000,0), (2,0x4000000000000,0), (2,0x8000000000000000000000000000000000000000000,0), (2,0x800000000000000000000000000000000000000000,0), (2,0x8000000000000000000000000000000,0), (2,0x800000000000000000000000000,0), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] hi (by decide +kernel)
-  change ([(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1ff77efeef9fdfb3bbb6effeeffbfbfbfbfeffeffffddf,1), (1,0x10000000000000000000000000000000000000000,0), (1,0x100000000000000000000000000000000000000,0), (1,0x10000000000000000000000000000000000000,0), (1,0x100000000000000000000000000,0), (1,0x10000000000000000000000000,0), (1,0x10000000000000000000000,0), (1,0x1000000000000000000000,0), (1,0x10000000000,0), (1,0x10000000,0), (1,0x200000000000000000000000000000000000,0), (1,0x2000000000000000000000000000000000,0), (1,0x200,0), (1,0x20,0), (1,0x400000000000000000000000000000000000,0), (1,0x40000000000000000000000000000000,0), (1,0x4000000000000000000000000000000,0), (1,0x400000000000000000000000000000,0), (1,0x40000000000000000000000000000,0), (1,0x4000000000000000000000000000,0), (1,0x4000000000000000000,0), (1,0x40000000000000000,0), (1,0x400000000000000,0), (1,0x4000000000000,0), (1,0x8000000000000000000000000000000000000000000,0), (1,0x800000000000000000000000000000000000000000,0), (1,0x8000000000000000000000000000000,0), (1,0x800000000000000000000000000,0), (2,0x1ff77efeef9fdfb3bbb6effeeffbfbfbfbfeffeffffddf,1), (2,0x10000000000000000000000000000000000000000,0), (2,0x100000000000000000000000000000000000000,0), (2,0x10000000000000000000000000000000000000,0), (2,0x100000000000000000000000000,0), (2,0x10000000000000000000000000,0), (2,0x10000000000000000000000,0), (2,0x1000000000000000000000,0), (2,0x10000000000,0), (2,0x10000000,0), (2,0x200000000000000000000000000000000000,0), (2,0x2000000000000000000000000000000000,0), (2,0x200,0), (2,0x20,0), (2,0x400000000000000000000000000000000000,0), (2,0x40000000000000000000000000000000,0), (2,0x4000000000000000000000000000000,0), (2,0x400000000000000000000000000000,0), (2,0x40000000000000000000000000000,0), (2,0x4000000000000000000000000000,0), (2,0x4000000000000000000,0), (2,0x40000000000000000,0), (2,0x400000000000000,0), (2,0x4000000000000,0), (2,0x8000000000000000000000000000000000000000000,0), (2,0x800000000000000000000000000000000000000000,0), (2,0x8000000000000000000000000000000,0), (2,0x800000000000000000000000000,0), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] : List (ℕ × ℕ × ℕ)).all (okS ref528 528 9) = true
-  exact (gateCons528 OE528T0H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T1H1ff77efeef9fdfb3bbb6effeeffbfbfbfbfeffeffffddfP1_ok (gateCons528 OE528T1H10000000000000000000000000000000000000000P0_ok (gateCons528 OE528T1H100000000000000000000000000000000000000P0_ok (gateCons528 OE528T1H10000000000000000000000000000000000000P0_ok (gateCons528 OE528T1H100000000000000000000000000P0_ok (gateCons528 OE528T1H10000000000000000000000000P0_ok (gateCons528 OE528T1H10000000000000000000000P0_ok (gateCons528 OE528T1H1000000000000000000000P0_ok (gateCons528 OE528T1H10000000000P0_ok (gateCons528 OE528T1H10000000P0_ok (gateCons528 OE528T1H200000000000000000000000000000000000P0_ok (gateCons528 OE528T1H2000000000000000000000000000000000P0_ok (gateCons528 OE528T1H200P0_ok (gateCons528 OE528T1H20P0_ok (gateCons528 OE528T1H400000000000000000000000000000000000P0_ok (gateCons528 OE528T1H40000000000000000000000000000000P0_ok (gateCons528 OE528T1H4000000000000000000000000000000P0_ok (gateCons528 OE528T1H400000000000000000000000000000P0_ok (gateCons528 OE528T1H40000000000000000000000000000P0_ok (gateCons528 OE528T1H4000000000000000000000000000P0_ok (gateCons528 OE528T1H4000000000000000000P0_ok (gateCons528 OE528T1H40000000000000000P0_ok (gateCons528 OE528T1H400000000000000P0_ok (gateCons528 OE528T1H4000000000000P0_ok (gateCons528 OE528T1H8000000000000000000000000000000000000000000P0_ok (gateCons528 OE528T1H800000000000000000000000000000000000000000P0_ok (gateCons528 OE528T1H8000000000000000000000000000000P0_ok (gateCons528 OE528T1H800000000000000000000000000P0_ok (gateCons528 OE528T2H1ff77efeef9fdfb3bbb6effeeffbfbfbfbfeffeffffddfP1_ok (gateCons528 OE528T2H10000000000000000000000000000000000000000P0_ok (gateCons528 OE528T2H100000000000000000000000000000000000000P0_ok (gateCons528 OE528T2H10000000000000000000000000000000000000P0_ok (gateCons528 OE528T2H100000000000000000000000000P0_ok (gateCons528 OE528T2H10000000000000000000000000P0_ok (gateCons528 OE528T2H10000000000000000000000P0_ok (gateCons528 OE528T2H1000000000000000000000P0_ok (gateCons528 OE528T2H10000000000P0_ok (gateCons528 OE528T2H10000000P0_ok (gateCons528 OE528T2H200000000000000000000000000000000000P0_ok (gateCons528 OE528T2H2000000000000000000000000000000000P0_ok (gateCons528 OE528T2H200P0_ok (gateCons528 OE528T2H20P0_ok (gateCons528 OE528T2H400000000000000000000000000000000000P0_ok (gateCons528 OE528T2H40000000000000000000000000000000P0_ok (gateCons528 OE528T2H4000000000000000000000000000000P0_ok (gateCons528 OE528T2H400000000000000000000000000000P0_ok (gateCons528 OE528T2H40000000000000000000000000000P0_ok (gateCons528 OE528T2H4000000000000000000000000000P0_ok (gateCons528 OE528T2H4000000000000000000P0_ok (gateCons528 OE528T2H40000000000000000P0_ok (gateCons528 OE528T2H400000000000000P0_ok (gateCons528 OE528T2H4000000000000P0_ok (gateCons528 OE528T2H8000000000000000000000000000000000000000000P0_ok (gateCons528 OE528T2H800000000000000000000000000000000000000000P0_ok (gateCons528 OE528T2H8000000000000000000000000000000P0_ok (gateCons528 OE528T2H800000000000000000000000000P0_ok (gateCons528 OE528T3H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T4H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T5H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T6H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T7H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T8H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T9H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (by rfl)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  apply imp_run [(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (2,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] hi (by decide +kernel)
+  change ([(0,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (1,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (2,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (3,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (4,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (5,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (6,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (7,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (8,0x1fffffffffffffffffffffffffffffffffffffffffffff,1), (9,0x1fffffffffffffffffffffffffffffffffffffffffffff,1)] : List (ℕ × ℕ × ℕ)).all (okS ref528 528 9) = true
+  exact (gateCons528 OE528T0H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 SupportProof528T1_ok (gateCons528 SupportProof528T2_ok (gateCons528 OE528T3H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T4H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T5H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T6H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T7H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T8H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (gateCons528 OE528T9H1fffffffffffffffffffffffffffffffffffffffffffffP1_ok (by rfl)))))))))))
 end PEqualNP.Outside.V_meta_123857__k12.Ordered
 
 namespace PEqualNP.Outside.V_meta_123857__k12.Ordered
-theorem iref7 : ∀ e ∈ ref7, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref7] at he
-lemma imp7 : Imp [] 7 4 := imp_okE (e := (7, 4)) (Or.inl rfl) Ocut7_ok iref7
-theorem iref11 : ∀ e ∈ ref11, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref11] at he
-lemma imp11 : Imp [] 11 4 := imp_okE (e := (11, 4)) (Or.inl rfl) Ocut11_ok iref11
-theorem iref13 : ∀ e ∈ ref13, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref13] at he
-lemma imp13 : Imp [] 13 4 := imp_okE (e := (13, 4)) (Or.inl rfl) Ocut13_ok iref13
-theorem iref14 : ∀ e ∈ ref14, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref14] at he
-lemma imp14 : Imp [] 14 4 := imp_okE (e := (14, 4)) (Or.inl rfl) Ocut14_ok iref14
-theorem iref19 : ∀ e ∈ ref19, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref19] at he
-lemma imp19 : Imp [] 19 5 := imp_okE (e := (19, 5)) (Or.inl rfl) Ocut19_ok iref19
-theorem iref21 : ∀ e ∈ ref21, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref21] at he
-lemma imp21 : Imp [] 21 4 := imp_okE (e := (21, 4)) (Or.inl rfl) Ocut21_ok iref21
-theorem iref22 : ∀ e ∈ ref22, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref22] at he
-lemma imp22 : Imp [] 22 4 := imp_okE (e := (22, 4)) (Or.inl rfl) Ocut22_ok iref22
-theorem iref25 : ∀ e ∈ ref25, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref25] at he
-lemma imp25 : Imp [] 25 4 := imp_okE (e := (25, 4)) (Or.inl rfl) Ocut25_ok iref25
-theorem iref26 : ∀ e ∈ ref26, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref26] at he
-lemma imp26 : Imp [] 26 4 := imp_okE (e := (26, 4)) (Or.inl rfl) Ocut26_ok iref26
-theorem iref28 : ∀ e ∈ ref28, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref28] at he
-lemma imp28 : Imp [] 28 4 := imp_okE (e := (28, 4)) (Or.inl rfl) Ocut28_ok iref28
-theorem iref35 : ∀ e ∈ ref35, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref35] at he
-lemma imp35 : Imp [] 35 6 := imp_okE (e := (35, 6)) (Or.inl rfl) Ocut35_ok iref35
-theorem iref37 : ∀ e ∈ ref37, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref37] at he
-lemma imp37 : Imp [] 37 6 := imp_okE (e := (37, 6)) (Or.inl rfl) Ocut37_ok iref37
-theorem iref38 : ∀ e ∈ ref38, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref38] at he
-lemma imp38 : Imp [] 38 6 := imp_okE (e := (38, 6)) (Or.inl rfl) Ocut38_ok iref38
-theorem iref41 : ∀ e ∈ ref41, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref41] at he
-lemma imp41 : Imp [] 41 5 := imp_okE (e := (41, 5)) (Or.inl rfl) Ocut41_ok iref41
-theorem iref42 : ∀ e ∈ ref42, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref42] at he
-lemma imp42 : Imp [] 42 5 := imp_okE (e := (42, 5)) (Or.inl rfl) Ocut42_ok iref42
-theorem iref44 : ∀ e ∈ ref44, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref44] at he
-lemma imp44 : Imp [] 44 6 := imp_okE (e := (44, 6)) (Or.inl rfl) Ocut44_ok iref44
-theorem iref49 : ∀ e ∈ ref49, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref49] at he
-lemma imp49 : Imp [] 49 6 := imp_okE (e := (49, 6)) (Or.inl rfl) Ocut49_ok iref49
-theorem iref50 : ∀ e ∈ ref50, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref50] at he
-lemma imp50 : Imp [] 50 6 := imp_okE (e := (50, 6)) (Or.inl rfl) Ocut50_ok iref50
-theorem iref52 : ∀ e ∈ ref52, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref52] at he
-lemma imp52 : Imp [] 52 5 := imp_okE (e := (52, 5)) (Or.inl rfl) Ocut52_ok iref52
-theorem iref56 : ∀ e ∈ ref56, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref56] at he
-lemma imp56 : Imp [] 56 5 := imp_okE (e := (56, 5)) (Or.inl rfl) Ocut56_ok iref56
-theorem iref67 : ∀ e ∈ ref67, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref67] at he
-lemma imp67 : Imp [] 67 6 := imp_okE (e := (67, 6)) (Or.inl rfl) Ocut67_ok iref67
-theorem iref69 : ∀ e ∈ ref69, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref69] at he
-lemma imp69 : Imp [] 69 5 := imp_okE (e := (69, 5)) (Or.inl rfl) Ocut69_ok iref69
-theorem iref70 : ∀ e ∈ ref70, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref70] at he
-lemma imp70 : Imp [] 70 5 := imp_okE (e := (70, 5)) (Or.inl rfl) Ocut70_ok iref70
-theorem iref73 : ∀ e ∈ ref73, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref73] at he
-lemma imp73 : Imp [] 73 5 := imp_okE (e := (73, 5)) (Or.inl rfl) Ocut73_ok iref73
-theorem iref74 : ∀ e ∈ ref74, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref74] at he
-lemma imp74 : Imp [] 74 6 := imp_okE (e := (74, 6)) (Or.inl rfl) Ocut74_ok iref74
-theorem iref76 : ∀ e ∈ ref76, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref76] at he
-lemma imp76 : Imp [] 76 5 := imp_okE (e := (76, 5)) (Or.inl rfl) Ocut76_ok iref76
-theorem iref81 : ∀ e ∈ ref81, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref81] at he
-lemma imp81 : Imp [] 81 7 := imp_okE (e := (81, 7)) (Or.inl rfl) Ocut81_ok iref81
-theorem iref82 : ∀ e ∈ ref82, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref82] at he
-lemma imp82 : Imp [] 82 6 := imp_okE (e := (82, 6)) (Or.inl rfl) Ocut82_ok iref82
-theorem iref84 : ∀ e ∈ ref84, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref84] at he
-lemma imp84 : Imp [] 84 4 := imp_okE (e := (84, 4)) (Or.inl rfl) Ocut84_ok iref84
-theorem iref88 : ∀ e ∈ ref88, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref88] at he
-lemma imp88 : Imp [] 88 5 := imp_okE (e := (88, 5)) (Or.inl rfl) Ocut88_ok iref88
-theorem iref97 : ∀ e ∈ ref97, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref97] at he
-lemma imp97 : Imp [] 97 5 := imp_okE (e := (97, 5)) (Or.inl rfl) Ocut97_ok iref97
-theorem iref98 : ∀ e ∈ ref98, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref98] at he
-lemma imp98 : Imp [] 98 5 := imp_okE (e := (98, 5)) (Or.inl rfl) Ocut98_ok iref98
-theorem iref100 : ∀ e ∈ ref100, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref100] at he
-lemma imp100 : Imp [] 100 5 := imp_okE (e := (100, 5)) (Or.inl rfl) Ocut100_ok iref100
-theorem iref104 : ∀ e ∈ ref104, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref104] at he
-lemma imp104 : Imp [] 104 4 := imp_okE (e := (104, 4)) (Or.inl rfl) Ocut104_ok iref104
-theorem iref112 : ∀ e ∈ ref112, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref112] at he
-lemma imp112 : Imp [] 112 4 := imp_okE (e := (112, 4)) (Or.inl rfl) Ocut112_ok iref112
-theorem iref131 : ∀ e ∈ ref131, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref131] at he
-lemma imp131 : Imp [] 131 6 := imp_okE (e := (131, 6)) (Or.inl rfl) Ocut131_ok iref131
-theorem iref133 : ∀ e ∈ ref133, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref133] at he
-lemma imp133 : Imp [] 133 5 := imp_okE (e := (133, 5)) (Or.inl rfl) Ocut133_ok iref133
-theorem iref134 : ∀ e ∈ ref134, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref134] at he
-lemma imp134 : Imp [] 134 5 := imp_okE (e := (134, 5)) (Or.inl rfl) Ocut134_ok iref134
-theorem iref137 : ∀ e ∈ ref137, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref137] at he
-lemma imp137 : Imp [] 137 6 := imp_okE (e := (137, 6)) (Or.inl rfl) Ocut137_ok iref137
-theorem iref138 : ∀ e ∈ ref138, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref138] at he
-lemma imp138 : Imp [] 138 5 := imp_okE (e := (138, 5)) (Or.inl rfl) Ocut138_ok iref138
-theorem iref140 : ∀ e ∈ ref140, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref140] at he
-lemma imp140 : Imp [] 140 5 := imp_okE (e := (140, 5)) (Or.inl rfl) Ocut140_ok iref140
-theorem iref145 : ∀ e ∈ ref145, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref145] at he
-lemma imp145 : Imp [] 145 6 := imp_okE (e := (145, 6)) (Or.inl rfl) Ocut145_ok iref145
-theorem iref146 : ∀ e ∈ ref146, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref146] at he
-lemma imp146 : Imp [] 146 7 := imp_okE (e := (146, 7)) (Or.inl rfl) Ocut146_ok iref146
-theorem iref148 : ∀ e ∈ ref148, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref148] at he
-lemma imp148 : Imp [] 148 4 := imp_okE (e := (148, 4)) (Or.inl rfl) Ocut148_ok iref148
-theorem iref152 : ∀ e ∈ ref152, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref152] at he
-lemma imp152 : Imp [] 152 5 := imp_okE (e := (152, 5)) (Or.inl rfl) Ocut152_ok iref152
-theorem iref161 : ∀ e ∈ ref161, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref161] at he
-lemma imp161 : Imp [] 161 5 := imp_okE (e := (161, 5)) (Or.inl rfl) Ocut161_ok iref161
-theorem iref162 : ∀ e ∈ ref162, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref162] at he
-lemma imp162 : Imp [] 162 5 := imp_okE (e := (162, 5)) (Or.inl rfl) Ocut162_ok iref162
-theorem iref164 : ∀ e ∈ ref164, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref164] at he
-lemma imp164 : Imp [] 164 5 := imp_okE (e := (164, 5)) (Or.inl rfl) Ocut164_ok iref164
-theorem iref168 : ∀ e ∈ ref168, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref168] at he
-lemma imp168 : Imp [] 168 4 := imp_okE (e := (168, 4)) (Or.inl rfl) Ocut168_ok iref168
-theorem iref176 : ∀ e ∈ ref176, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref176] at he
-lemma imp176 : Imp [] 176 4 := imp_okE (e := (176, 4)) (Or.inl rfl) Ocut176_ok iref176
-theorem iref193 : ∀ e ∈ ref193, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref193] at he
-lemma imp193 : Imp [] 193 4 := imp_okE (e := (193, 4)) (Or.inl rfl) Ocut193_ok iref193
-theorem iref194 : ∀ e ∈ ref194, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref194] at he
-lemma imp194 : Imp [] 194 4 := imp_okE (e := (194, 4)) (Or.inl rfl) Ocut194_ok iref194
-theorem iref196 : ∀ e ∈ ref196, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref196] at he
-lemma imp196 : Imp [] 196 3 := imp_okE (e := (196, 3)) (Or.inl rfl) Ocut196_ok iref196
-theorem iref200 : ∀ e ∈ ref200, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref200] at he
-lemma imp200 : Imp [] 200 4 := imp_okE (e := (200, 4)) (Or.inl rfl) Ocut200_ok iref200
-theorem iref208 : ∀ e ∈ ref208, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref208] at he
-lemma imp208 : Imp [] 208 4 := imp_okE (e := (208, 4)) (Or.inl rfl) Ocut208_ok iref208
-theorem iref259 : ∀ e ∈ ref259, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref259] at he
-lemma imp259 : Imp [] 259 6 := imp_okE (e := (259, 6)) (Or.inl rfl) Ocut259_ok iref259
-theorem iref261 : ∀ e ∈ ref261, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref261] at he
-lemma imp261 : Imp [] 261 5 := imp_okE (e := (261, 5)) (Or.inl rfl) Ocut261_ok iref261
-theorem iref262 : ∀ e ∈ ref262, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref262] at he
-lemma imp262 : Imp [] 262 5 := imp_okE (e := (262, 5)) (Or.inl rfl) Ocut262_ok iref262
-theorem iref265 : ∀ e ∈ ref265, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref265] at he
-lemma imp265 : Imp [] 265 5 := imp_okE (e := (265, 5)) (Or.inl rfl) Ocut265_ok iref265
-theorem iref266 : ∀ e ∈ ref266, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref266] at he
-lemma imp266 : Imp [] 266 5 := imp_okE (e := (266, 5)) (Or.inl rfl) Ocut266_ok iref266
-theorem iref268 : ∀ e ∈ ref268, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref268] at he
-lemma imp268 : Imp [] 268 5 := imp_okE (e := (268, 5)) (Or.inl rfl) Ocut268_ok iref268
-theorem iref273 : ∀ e ∈ ref273, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref273] at he
-lemma imp273 : Imp [] 273 7 := imp_okE (e := (273, 7)) (Or.inl rfl) Ocut273_ok iref273
-theorem iref274 : ∀ e ∈ ref274, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref274] at he
-lemma imp274 : Imp [] 274 7 := imp_okE (e := (274, 7)) (Or.inl rfl) Ocut274_ok iref274
-theorem iref276 : ∀ e ∈ ref276, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref276] at he
-lemma imp276 : Imp [] 276 4 := imp_okE (e := (276, 4)) (Or.inl rfl) Ocut276_ok iref276
-theorem iref280 : ∀ e ∈ ref280, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref280] at he
-lemma imp280 : Imp [] 280 7 := imp_okE (e := (280, 7)) (Or.inl rfl) Ocut280_ok iref280
-theorem iref289 : ∀ e ∈ ref289, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref289] at he
-lemma imp289 : Imp [] 289 4 := imp_okE (e := (289, 4)) (Or.inl rfl) Ocut289_ok iref289
-theorem iref290 : ∀ e ∈ ref290, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref290] at he
-lemma imp290 : Imp [] 290 4 := imp_okE (e := (290, 4)) (Or.inl rfl) Ocut290_ok iref290
-theorem iref292 : ∀ e ∈ ref292, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref292] at he
-lemma imp292 : Imp [] 292 5 := imp_okE (e := (292, 5)) (Or.inl rfl) Ocut292_ok iref292
-theorem iref296 : ∀ e ∈ ref296, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref296] at he
-lemma imp296 : Imp [] 296 5 := imp_okE (e := (296, 5)) (Or.inl rfl) Ocut296_ok iref296
-theorem iref304 : ∀ e ∈ ref304, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref304] at he
-lemma imp304 : Imp [] 304 5 := imp_okE (e := (304, 5)) (Or.inl rfl) Ocut304_ok iref304
-theorem iref321 : ∀ e ∈ ref321, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref321] at he
-lemma imp321 : Imp [] 321 5 := imp_okE (e := (321, 5)) (Or.inl rfl) Ocut321_ok iref321
-theorem iref322 : ∀ e ∈ ref322, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref322] at he
-lemma imp322 : Imp [] 322 5 := imp_okE (e := (322, 5)) (Or.inl rfl) Ocut322_ok iref322
-theorem iref324 : ∀ e ∈ ref324, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref324] at he
-lemma imp324 : Imp [] 324 3 := imp_okE (e := (324, 3)) (Or.inl rfl) Ocut324_ok iref324
-theorem iref328 : ∀ e ∈ ref328, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref328] at he
-lemma imp328 : Imp [] 328 5 := imp_okE (e := (328, 5)) (Or.inl rfl) Ocut328_ok iref328
-theorem iref336 : ∀ e ∈ ref336, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref336] at he
-lemma imp336 : Imp [] 336 5 := imp_okE (e := (336, 5)) (Or.inl rfl) Ocut336_ok iref336
-theorem iref352 : ∀ e ∈ ref352, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref352] at he
-lemma imp352 : Imp [] 352 3 := imp_okE (e := (352, 3)) (Or.inl rfl) Ocut352_ok iref352
-theorem iref385 : ∀ e ∈ ref385, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref385] at he
-lemma imp385 : Imp [] 385 5 := imp_okE (e := (385, 5)) (Or.inl rfl) Ocut385_ok iref385
-theorem iref386 : ∀ e ∈ ref386, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref386] at he
-lemma imp386 : Imp [] 386 5 := imp_okE (e := (386, 5)) (Or.inl rfl) Ocut386_ok iref386
-theorem iref388 : ∀ e ∈ ref388, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref388] at he
-lemma imp388 : Imp [] 388 3 := imp_okE (e := (388, 3)) (Or.inl rfl) Ocut388_ok iref388
-theorem iref392 : ∀ e ∈ ref392, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref392] at he
-lemma imp392 : Imp [] 392 5 := imp_okE (e := (392, 5)) (Or.inl rfl) Ocut392_ok iref392
-theorem iref400 : ∀ e ∈ ref400, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref400] at he
-lemma imp400 : Imp [] 400 5 := imp_okE (e := (400, 5)) (Or.inl rfl) Ocut400_ok iref400
-theorem iref416 : ∀ e ∈ ref416, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref416] at he
-lemma imp416 : Imp [] 416 3 := imp_okE (e := (416, 3)) (Or.inl rfl) Ocut416_ok iref416
-theorem iref515 : ∀ e ∈ ref515, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref515] at he
-lemma imp515 : Imp [] 515 6 := imp_okE (e := (515, 6)) (Or.inl rfl) Ocut515_ok iref515
-theorem iref517 : ∀ e ∈ ref517, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref517] at he
-lemma imp517 : Imp [] 517 5 := imp_okE (e := (517, 5)) (Or.inl rfl) Ocut517_ok iref517
-theorem iref518 : ∀ e ∈ ref518, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref518] at he
-lemma imp518 : Imp [] 518 5 := imp_okE (e := (518, 5)) (Or.inl rfl) Ocut518_ok iref518
-theorem iref521 : ∀ e ∈ ref521, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref521] at he
-lemma imp521 : Imp [] 521 5 := imp_okE (e := (521, 5)) (Or.inl rfl) Ocut521_ok iref521
-theorem iref522 : ∀ e ∈ ref522, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref522] at he
-lemma imp522 : Imp [] 522 5 := imp_okE (e := (522, 5)) (Or.inl rfl) Ocut522_ok iref522
-theorem iref524 : ∀ e ∈ ref524, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref524] at he
-lemma imp524 : Imp [] 524 5 := imp_okE (e := (524, 5)) (Or.inl rfl) Ocut524_ok iref524
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut529_ok : okE [] ref529 (529, 8) = true := by decide +kernel
 theorem iref529 : ∀ e ∈ ref529, Imp [] e.1 e.2 := by
   intro e he
   simp [ref529] at he
 lemma imp529 : Imp [] 529 8 := imp_okE (e := (529, 8)) (Or.inl rfl) Ocut529_ok iref529
-theorem iref530 : ∀ e ∈ ref530, Imp [] e.1 e.2 := by
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp530 : Imp [] 530 8 := by
+  have h : Imp [] 530 8 := moveLower (dest := 529) [(299, 5), (514, 6), (300, 7), (527, 8), (592, 10), (304, 11), (303, 12), (605, 13), (305, 15), (644, 16), (631, 17), (306, 18)] (by decide +kernel) imp529
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut280_ok : okE [] ref280 (280, 7) = true := by decide +kernel
+theorem iref280 : ∀ e ∈ ref280, Imp [] e.1 e.2 := by
   intro e he
-  simp [ref530] at he
-lemma imp530 : Imp [] 530 8 := imp_okE (e := (530, 8)) (Or.inl rfl) Ocut530_ok iref530
-theorem iref532 : ∀ e ∈ ref532, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref532] at he
-lemma imp532 : Imp [] 532 6 := imp_okE (e := (532, 6)) (Or.inl rfl) Ocut532_ok iref532
-theorem iref536 : ∀ e ∈ ref536, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref536] at he
-lemma imp536 : Imp [] 536 7 := imp_okE (e := (536, 7)) (Or.inl rfl) Ocut536_ok iref536
-theorem iref545 : ∀ e ∈ ref545, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref545] at he
-lemma imp545 : Imp [] 545 7 := imp_okE (e := (545, 7)) (Or.inl rfl) Ocut545_ok iref545
-theorem iref546 : ∀ e ∈ ref546, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref546] at he
-lemma imp546 : Imp [] 546 7 := imp_okE (e := (546, 7)) (Or.inl rfl) Ocut546_ok iref546
-theorem iref548 : ∀ e ∈ ref548, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref548] at he
-lemma imp548 : Imp [] 548 6 := imp_okE (e := (548, 6)) (Or.inl rfl) Ocut548_ok iref548
-theorem iref552 : ∀ e ∈ ref552, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref552] at he
-lemma imp552 : Imp [] 552 6 := imp_okE (e := (552, 6)) (Or.inl rfl) Ocut552_ok iref552
+  simp [ref280] at he
+lemma imp280 : Imp [] 280 7 := imp_okE (e := (280, 7)) (Or.inl rfl) Ocut280_ok iref280
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp536 : Imp [] 536 7 := by
+  have h : Imp [] 536 7 := moveLower (dest := 280) [(260, 0), (261, 1), (512, 2), (525, 4), (262, 5), (551, 6), (263, 7), (564, 9), (590, 10), (264, 11), (265, 12), (603, 14)] (by decide +kernel) imp280
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut560_ok : okE [] ref560 (560, 7) = true := by decide +kernel
 theorem iref560 : ∀ e ∈ ref560, Imp [] e.1 e.2 := by
   intro e he
   simp [ref560] at he
 lemma imp560 : Imp [] 560 7 := imp_okE (e := (560, 7)) (Or.inl rfl) Ocut560_ok iref560
-theorem iref577 : ∀ e ∈ ref577, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref577] at he
-lemma imp577 : Imp [] 577 7 := imp_okE (e := (577, 7)) (Or.inl rfl) Ocut577_ok iref577
-theorem iref578 : ∀ e ∈ ref578, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref578] at he
-lemma imp578 : Imp [] 578 7 := imp_okE (e := (578, 7)) (Or.inl rfl) Ocut578_ok iref578
-theorem iref580 : ∀ e ∈ ref580, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref580] at he
-lemma imp580 : Imp [] 580 5 := imp_okE (e := (580, 5)) (Or.inl rfl) Ocut580_ok iref580
-theorem iref584 : ∀ e ∈ ref584, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref584] at he
-lemma imp584 : Imp [] 584 6 := imp_okE (e := (584, 6)) (Or.inl rfl) Ocut584_ok iref584
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut592_ok : okE [] ref592 (592, 7) = true := by decide +kernel
 theorem iref592 : ∀ e ∈ ref592, Imp [] e.1 e.2 := by
   intro e he
   simp [ref592] at he
 lemma imp592 : Imp [] 592 7 := imp_okE (e := (592, 7)) (Or.inl rfl) Ocut592_ok iref592
-theorem iref608 : ∀ e ∈ ref608, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref608] at he
-lemma imp608 : Imp [] 608 5 := imp_okE (e := (608, 5)) (Or.inl rfl) Ocut608_ok iref608
-theorem iref641 : ∀ e ∈ ref641, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref641] at he
-lemma imp641 : Imp [] 641 7 := imp_okE (e := (641, 7)) (Or.inl rfl) Ocut641_ok iref641
-theorem iref642 : ∀ e ∈ ref642, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref642] at he
-lemma imp642 : Imp [] 642 7 := imp_okE (e := (642, 7)) (Or.inl rfl) Ocut642_ok iref642
-theorem iref644 : ∀ e ∈ ref644, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref644] at he
-lemma imp644 : Imp [] 644 5 := imp_okE (e := (644, 5)) (Or.inl rfl) Ocut644_ok iref644
-theorem iref648 : ∀ e ∈ ref648, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref648] at he
-lemma imp648 : Imp [] 648 6 := imp_okE (e := (648, 6)) (Or.inl rfl) Ocut648_ok iref648
-theorem iref656 : ∀ e ∈ ref656, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref656] at he
-lemma imp656 : Imp [] 656 7 := imp_okE (e := (656, 7)) (Or.inl rfl) Ocut656_ok iref656
-theorem iref672 : ∀ e ∈ ref672, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref672] at he
-lemma imp672 : Imp [] 672 5 := imp_okE (e := (672, 5)) (Or.inl rfl) Ocut672_ok iref672
-theorem iref704 : ∀ e ∈ ref704, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref704] at he
-lemma imp704 : Imp [] 704 4 := imp_okE (e := (704, 4)) (Or.inl rfl) Ocut704_ok iref704
-theorem iref769 : ∀ e ∈ ref769, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref769] at he
-lemma imp769 : Imp [] 769 7 := imp_okE (e := (769, 7)) (Or.inl rfl) Ocut769_ok iref769
-theorem iref770 : ∀ e ∈ ref770, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref770] at he
-lemma imp770 : Imp [] 770 7 := imp_okE (e := (770, 7)) (Or.inl rfl) Ocut770_ok iref770
-theorem iref772 : ∀ e ∈ ref772, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref772] at he
-lemma imp772 : Imp [] 772 5 := imp_okE (e := (772, 5)) (Or.inl rfl) Ocut772_ok iref772
-theorem iref776 : ∀ e ∈ ref776, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref776] at he
-lemma imp776 : Imp [] 776 6 := imp_okE (e := (776, 6)) (Or.inl rfl) Ocut776_ok iref776
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp656 : Imp [] 656 7 := by
+  have h : Imp [] 656 7 := moveLower (dest := 592) [(288, 0), (553, 2), (566, 3), (286, 5), (287, 7), (527, 8), (592, 10), (290, 12), (605, 13), (292, 15), (631, 17), (293, 18)] (by decide +kernel) imp592
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut784_ok : okE [] ref784 (784, 7) = true := by decide +kernel
 theorem iref784 : ∀ e ∈ ref784, Imp [] e.1 e.2 := by
   intro e he
   simp [ref784] at he
 lemma imp784 : Imp [] 784 7 := imp_okE (e := (784, 7)) (Or.inl rfl) Ocut784_ok iref784
-theorem iref800 : ∀ e ∈ ref800, Imp [] e.1 e.2 := by
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut532_ok : okE [] ref532 (532, 6) = true := by decide +kernel
+theorem iref532 : ∀ e ∈ ref532, Imp [] e.1 e.2 := by
   intro e he
-  simp [ref800] at he
-lemma imp800 : Imp [] 800 5 := imp_okE (e := (800, 5)) (Or.inl rfl) Ocut800_ok iref800
-theorem iref832 : ∀ e ∈ ref832, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref832] at he
-lemma imp832 : Imp [] 832 5 := imp_okE (e := (832, 5)) (Or.inl rfl) Ocut832_ok iref832
-theorem iref896 : ∀ e ∈ ref896, Imp [] e.1 e.2 := by
-  intro e he
-  simp [ref896] at he
-lemma imp896 : Imp [] 896 5 := imp_okE (e := (896, 5)) (Or.inl rfl) Ocut896_ok iref896
-theorem iref3 : ∀ e ∈ ref3, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref3, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp35
-  · exact imp67
-  · exact imp131
-  · exact imp259
-  · exact imp515
-  · exact imp19
-  · exact imp7
-  · exact imp11
-lemma imp3 : Imp [] 3 7 := imp_okE (e := (3, 7)) (Or.inl rfl) Ocut3_ok iref3
-theorem iref5 : ∀ e ∈ ref5, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref5, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp37
-  · exact imp69
-  · exact imp133
-  · exact imp261
-  · exact imp517
-  · exact imp7
-  · exact imp13
-  · exact imp21
-lemma imp5 : Imp [] 5 7 := imp_okE (e := (5, 7)) (Or.inl rfl) Ocut5_ok iref5
-theorem iref6 : ∀ e ∈ ref6, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref6, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp38
-  · exact imp70
-  · exact imp134
-  · exact imp262
-  · exact imp518
-  · exact imp7
-  · exact imp14
-  · exact imp22
-lemma imp6 : Imp [] 6 7 := imp_okE (e := (6, 7)) (Or.inl rfl) Ocut6_ok iref6
-theorem iref9 : ∀ e ∈ ref9, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref9, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp137
-  · exact imp41
-  · exact imp73
-  · exact imp265
-  · exact imp521
-  · exact imp11
-  · exact imp13
-  · exact imp25
-lemma imp9 : Imp [] 9 7 := imp_okE (e := (9, 7)) (Or.inl rfl) Ocut9_ok iref9
-theorem iref10 : ∀ e ∈ ref10, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref10, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp74
-  · exact imp42
-  · exact imp138
-  · exact imp266
-  · exact imp522
-  · exact imp11
-  · exact imp14
-  · exact imp26
-lemma imp10 : Imp [] 10 7 := imp_okE (e := (10, 7)) (Or.inl rfl) Ocut10_ok iref10
-theorem iref12 : ∀ e ∈ ref12, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref12, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp44
-  · exact imp76
-  · exact imp140
-  · exact imp268
-  · exact imp524
-  · exact imp13
-  · exact imp14
-  · exact imp28
-lemma imp12 : Imp [] 12 7 := imp_okE (e := (12, 7)) (Or.inl rfl) Ocut12_ok iref12
-theorem iref17 : ∀ e ∈ ref17, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref17, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp529
-  · exact imp81
-  · exact imp273
-  · exact imp49
-  · exact imp145
-  · exact imp19
-  · exact imp21
-  · exact imp25
-lemma imp17 : Imp [] 17 8 := imp_okE (e := (17, 8)) (Or.inl rfl) Ocut17_ok iref17
-theorem iref18 : ∀ e ∈ ref18, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref18, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp530
-  · exact imp146
-  · exact imp274
-  · exact imp50
-  · exact imp82
-  · exact imp19
-  · exact imp22
-  · exact imp26
-lemma imp18 : Imp [] 18 8 := imp_okE (e := (18, 8)) (Or.inl rfl) Ocut18_ok iref18
-theorem iref20 : ∀ e ∈ ref20, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref20, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp532
-  · exact imp52
-  · exact imp21
-  · exact imp22
-  · exact imp28
-  · exact imp84
-  · exact imp148
-  · exact imp276
-lemma imp20 : Imp [] 20 6 := imp_okE (e := (20, 6)) (Or.inl rfl) Ocut20_ok iref20
-theorem iref24 : ∀ e ∈ ref24, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref24, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp280
-  · exact imp536
-  · exact imp56
-  · exact imp88
-  · exact imp152
-  · exact imp25
-  · exact imp26
-  · exact imp28
-lemma imp24 : Imp [] 24 7 := imp_okE (e := (24, 7)) (Or.inl rfl) Ocut24_ok iref24
-theorem iref33 : ∀ e ∈ ref33, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref33, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp545
-  · exact imp35
-  · exact imp37
-  · exact imp49
-  · exact imp41
-  · exact imp97
-  · exact imp161
-  · exact imp289
-lemma imp33 : Imp [] 33 8 := imp_okE (e := (33, 8)) (Or.inl rfl) Ocut33_ok iref33
-theorem iref34 : ∀ e ∈ ref34, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref34, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp546
-  · exact imp35
-  · exact imp38
-  · exact imp50
-  · exact imp42
-  · exact imp98
-  · exact imp162
-  · exact imp290
-lemma imp34 : Imp [] 34 8 := imp_okE (e := (34, 8)) (Or.inl rfl) Ocut34_ok iref34
-theorem iref36 : ∀ e ∈ ref36, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref36, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp37
-  · exact imp38
-  · exact imp44
-  · exact imp548
-  · exact imp52
-  · exact imp100
-  · exact imp164
-  · exact imp292
-lemma imp36 : Imp [] 36 8 := imp_okE (e := (36, 8)) (Or.inl rfl) Ocut36_ok iref36
-theorem iref40 : ∀ e ∈ ref40, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref40, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp44
-  · exact imp552
-  · exact imp41
-  · exact imp42
-  · exact imp56
-  · exact imp296
-  · exact imp104
-  · exact imp168
-lemma imp40 : Imp [] 40 7 := imp_okE (e := (40, 7)) (Or.inl rfl) Ocut40_ok iref40
-theorem iref48 : ∀ e ∈ ref48, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref48, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp560
-  · exact imp49
-  · exact imp50
-  · exact imp52
-  · exact imp56
-  · exact imp304
-  · exact imp112
-  · exact imp176
-lemma imp48 : Imp [] 48 7 := imp_okE (e := (48, 7)) (Or.inl rfl) Ocut48_ok iref48
-theorem iref65 : ∀ e ∈ ref65, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref65, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp81
-  · exact imp577
-  · exact imp67
-  · exact imp69
-  · exact imp73
-  · exact imp97
-  · exact imp321
-  · exact imp193
-lemma imp65 : Imp [] 65 8 := imp_okE (e := (65, 8)) (Or.inl rfl) Ocut65_ok iref65
-theorem iref66 : ∀ e ∈ ref66, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref66, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp578
-  · exact imp67
-  · exact imp74
-  · exact imp82
-  · exact imp70
-  · exact imp98
-  · exact imp322
-  · exact imp194
-lemma imp66 : Imp [] 66 8 := imp_okE (e := (66, 8)) (Or.inl rfl) Ocut66_ok iref66
-theorem iref68 : ∀ e ∈ ref68, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref68, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp69
-  · exact imp70
-  · exact imp76
-  · exact imp100
-  · exact imp580
-  · exact imp84
-  · exact imp196
-  · exact imp324
-lemma imp68 : Imp [] 68 6 := imp_okE (e := (68, 6)) (Or.inl rfl) Ocut68_ok iref68
-theorem iref72 : ∀ e ∈ ref72, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref72, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp74
-  · exact imp584
-  · exact imp73
-  · exact imp76
-  · exact imp88
-  · exact imp328
-  · exact imp104
-  · exact imp200
-lemma imp72 : Imp [] 72 7 := imp_okE (e := (72, 7)) (Or.inl rfl) Ocut72_ok iref72
-theorem iref80 : ∀ e ∈ ref80, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref80, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp81
-  · exact imp592
-  · exact imp82
-  · exact imp88
-  · exact imp336
-  · exact imp84
-  · exact imp112
-  · exact imp208
-lemma imp80 : Imp [] 80 7 := imp_okE (e := (80, 7)) (Or.inl rfl) Ocut80_ok iref80
-theorem iref96 : ∀ e ∈ ref96, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref96, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp97
-  · exact imp98
-  · exact imp100
-  · exact imp608
-  · exact imp104
-  · exact imp112
-  · exact imp352
-lemma imp96 : Imp [] 96 6 := imp_okE (e := (96, 6)) (Or.inl rfl) Ocut96_ok iref96
-theorem iref129 : ∀ e ∈ ref129, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref129, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp641
-  · exact imp131
-  · exact imp137
-  · exact imp145
-  · exact imp133
-  · exact imp161
-  · exact imp385
-  · exact imp193
-lemma imp129 : Imp [] 129 8 := imp_okE (e := (129, 8)) (Or.inl rfl) Ocut129_ok iref129
-theorem iref130 : ∀ e ∈ ref130, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref130, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp146
-  · exact imp642
-  · exact imp131
-  · exact imp134
-  · exact imp138
-  · exact imp162
-  · exact imp386
-  · exact imp194
-lemma imp130 : Imp [] 130 8 := imp_okE (e := (130, 8)) (Or.inl rfl) Ocut130_ok iref130
-theorem iref132 : ∀ e ∈ ref132, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref132, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp133
-  · exact imp134
-  · exact imp140
-  · exact imp164
-  · exact imp644
-  · exact imp148
-  · exact imp196
-  · exact imp388
-lemma imp132 : Imp [] 132 6 := imp_okE (e := (132, 6)) (Or.inl rfl) Ocut132_ok iref132
-theorem iref136 : ∀ e ∈ ref136, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref136, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp137
-  · exact imp648
-  · exact imp138
-  · exact imp140
-  · exact imp152
-  · exact imp392
-  · exact imp168
-  · exact imp200
-lemma imp136 : Imp [] 136 7 := imp_okE (e := (136, 7)) (Or.inl rfl) Ocut136_ok iref136
-theorem iref144 : ∀ e ∈ ref144, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref144, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp146
-  · exact imp656
-  · exact imp145
-  · exact imp152
-  · exact imp400
-  · exact imp148
-  · exact imp176
-  · exact imp208
-lemma imp144 : Imp [] 144 7 := imp_okE (e := (144, 7)) (Or.inl rfl) Ocut144_ok iref144
-theorem iref160 : ∀ e ∈ ref160, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref160, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp161
-  · exact imp162
-  · exact imp164
-  · exact imp672
-  · exact imp168
-  · exact imp176
-  · exact imp416
-lemma imp160 : Imp [] 160 6 := imp_okE (e := (160, 6)) (Or.inl rfl) Ocut160_ok iref160
-theorem iref192 : ∀ e ∈ ref192, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref192, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp193
-  · exact imp194
-  · exact imp200
-  · exact imp208
-  · exact imp704
-  · exact imp196
-lemma imp192 : Imp [] 192 5 := imp_okE (e := (192, 5)) (Or.inl rfl) Ocut192_ok iref192
-theorem iref257 : ∀ e ∈ ref257, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref257, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp273
-  · exact imp769
-  · exact imp259
-  · exact imp261
-  · exact imp265
-  · exact imp321
-  · exact imp385
-  · exact imp289
-lemma imp257 : Imp [] 257 8 := imp_okE (e := (257, 8)) (Or.inl rfl) Ocut257_ok iref257
-theorem iref258 : ∀ e ∈ ref258, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref258, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp274
-  · exact imp770
-  · exact imp259
-  · exact imp262
-  · exact imp266
-  · exact imp322
-  · exact imp386
-  · exact imp290
-lemma imp258 : Imp [] 258 8 := imp_okE (e := (258, 8)) (Or.inl rfl) Ocut258_ok iref258
-theorem iref260 : ∀ e ∈ ref260, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref260, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp261
-  · exact imp262
-  · exact imp268
-  · exact imp292
-  · exact imp772
-  · exact imp276
-  · exact imp324
-  · exact imp388
-lemma imp260 : Imp [] 260 6 := imp_okE (e := (260, 6)) (Or.inl rfl) Ocut260_ok iref260
-theorem iref264 : ∀ e ∈ ref264, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref264, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp280
-  · exact imp776
-  · exact imp265
-  · exact imp266
-  · exact imp268
-  · exact imp296
-  · exact imp328
-  · exact imp392
-lemma imp264 : Imp [] 264 7 := imp_okE (e := (264, 7)) (Or.inl rfl) Ocut264_ok iref264
-theorem iref272 : ∀ e ∈ ref272, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref272, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp273
-  · exact imp274
-  · exact imp280
-  · exact imp784
-  · exact imp304
-  · exact imp336
-  · exact imp400
-  · exact imp276
-lemma imp272 : Imp [] 272 8 := imp_okE (e := (272, 8)) (Or.inl rfl) Ocut272_ok iref272
-theorem iref288 : ∀ e ∈ ref288, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref288, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp292
-  · exact imp296
-  · exact imp304
-  · exact imp800
-  · exact imp289
-  · exact imp290
-  · exact imp352
-  · exact imp416
-lemma imp288 : Imp [] 288 6 := imp_okE (e := (288, 6)) (Or.inl rfl) Ocut288_ok iref288
-theorem iref320 : ∀ e ∈ ref320, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref320, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp321
-  · exact imp322
-  · exact imp328
-  · exact imp336
-  · exact imp832
-  · exact imp324
-  · exact imp352
-lemma imp320 : Imp [] 320 6 := imp_okE (e := (320, 6)) (Or.inl rfl) Ocut320_ok iref320
-theorem iref384 : ∀ e ∈ ref384, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref384, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp385
-  · exact imp386
-  · exact imp392
-  · exact imp400
-  · exact imp896
-  · exact imp388
-  · exact imp416
-lemma imp384 : Imp [] 384 6 := imp_okE (e := (384, 6)) (Or.inl rfl) Ocut384_ok iref384
-theorem iref513 : ∀ e ∈ ref513, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref513, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp529
-  · exact imp545
-  · exact imp577
-  · exact imp641
-  · exact imp769
-  · exact imp515
-  · exact imp517
-  · exact imp521
-lemma imp513 : Imp [] 513 9 := imp_okE (e := (513, 9)) (Or.inl rfl) Ocut513_ok iref513
-theorem iref514 : ∀ e ∈ ref514, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref514, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp530
-  · exact imp546
-  · exact imp578
-  · exact imp642
-  · exact imp770
-  · exact imp515
-  · exact imp518
-  · exact imp522
-lemma imp514 : Imp [] 514 9 := imp_okE (e := (514, 9)) (Or.inl rfl) Ocut514_ok iref514
-theorem iref516 : ∀ e ∈ ref516, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref516, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp532
-  · exact imp548
-  · exact imp517
-  · exact imp518
-  · exact imp524
-  · exact imp580
-  · exact imp644
-  · exact imp772
-lemma imp516 : Imp [] 516 7 := imp_okE (e := (516, 7)) (Or.inl rfl) Ocut516_ok iref516
-theorem iref520 : ∀ e ∈ ref520, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref520, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp536
-  · exact imp552
-  · exact imp584
-  · exact imp648
-  · exact imp776
-  · exact imp521
-  · exact imp522
-  · exact imp524
-lemma imp520 : Imp [] 520 8 := imp_okE (e := (520, 8)) (Or.inl rfl) Ocut520_ok iref520
+  simp [ref532] at he
+lemma imp532 : Imp [] 532 6 := imp_okE (e := (532, 6)) (Or.inl rfl) Ocut532_ok iref532
 theorem iref528 : ∀ e ∈ ref528, Imp [] e.1 e.2 := by
   intro e he
   simp only [ref528, List.mem_cons, List.not_mem_nil, or_false] at he
@@ -7417,6 +5735,152 @@ theorem iref528 : ∀ e ∈ ref528, Imp [] e.1 e.2 := by
   · exact imp784
   · exact imp532
 lemma imp528 : Imp [] 528 10 := certificate528 iref528
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut545_ok : okE [] ref545 (545, 7) = true := by decide +kernel
+theorem iref545 : ∀ e ∈ ref545, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref545] at he
+lemma imp545 : Imp [] 545 7 := imp_okE (e := (545, 7)) (Or.inl rfl) Ocut545_ok iref545
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut577_ok : okE [] ref577 (577, 7) = true := by decide +kernel
+theorem iref577 : ∀ e ∈ ref577, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref577] at he
+lemma imp577 : Imp [] 577 7 := imp_okE (e := (577, 7)) (Or.inl rfl) Ocut577_ok iref577
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp641 : Imp [] 641 7 := by
+  have h : Imp [] 641 7 := moveLower (dest := 545) [(570, 6), (288, 7), (557, 8), (293, 11), (292, 12), (635, 13), (609, 16), (596, 17), (290, 18), (297, 21), (294, 22), (295, 23)] (by decide +kernel) imp545
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp769 : Imp [] 769 7 := by
+  have h : Imp [] 769 7 := moveLower (dest := 577) [(302, 5), (301, 7), (556, 8), (647, 10), (305, 12), (634, 13), (304, 15), (595, 17), (303, 18), (309, 20), (307, 22), (308, 23)] (by decide +kernel) imp577
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut515_ok : okE [] ref515 (515, 6) = true := by decide +kernel
+theorem iref515 : ∀ e ∈ ref515, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref515] at he
+lemma imp515 : Imp [] 515 6 := imp_okE (e := (515, 6)) (Or.inl rfl) Ocut515_ok iref515
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut517_ok : okE [] ref517 (517, 5) = true := by decide +kernel
+theorem iref517 : ∀ e ∈ ref517, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref517] at he
+lemma imp517 : Imp [] 517 5 := imp_okE (e := (517, 5)) (Or.inl rfl) Ocut517_ok iref517
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp521 : Imp [] 521 5 := by
+  have h : Imp [] 521 5 := moveLower (dest := 517) [(263, 5), (570, 6), (262, 7), (557, 8), (265, 15), (609, 16), (596, 17), (264, 18), (270, 20), (271, 21), (268, 22), (269, 23)] (by decide +kernel) imp517
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut513_ok : okE [] ref513 (513, 9) = true := by decide +kernel
+theorem iref513 : ∀ e ∈ ref513, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref513, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp529
+  · exact imp545
+  · exact imp577
+  · exact imp641
+  · exact imp769
+  · exact imp515
+  · exact imp517
+  · exact imp521
+lemma imp513 : Imp [] 513 9 := imp_okE (e := (513, 9)) (Or.inl rfl) Ocut513_ok iref513
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp514 : Imp [] 514 9 := by
+  have h : Imp [] 514 9 := moveLower (dest := 513) [(299, 5), (518, 6), (300, 7), (531, 8), (596, 10), (304, 11), (303, 12), (609, 13), (305, 15), (648, 16), (635, 17), (306, 18), (307, 20), (309, 21), (308, 22), (310, 23)] (by decide +kernel) imp513
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut552_ok : okE [] ref552 (552, 6) = true := by decide +kernel
+theorem iref552 : ∀ e ∈ ref552, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref552] at he
+lemma imp552 : Imp [] 552 6 := imp_okE (e := (552, 6)) (Or.inl rfl) Ocut552_ok iref552
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp584 : Imp [] 584 6 := by
+  have h : Imp [] 584 6 := moveLower (dest := 552) [(260, 1), (518, 2), (531, 3), (596, 6), (265, 7), (609, 8), (262, 11), (263, 12), (570, 13), (268, 21), (270, 22), (271, 23)] (by decide +kernel) imp552
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp648 : Imp [] 648 6 := by
+  have h : Imp [] 648 6 := moveLower (dest := 552) [(262, 1), (557, 2), (570, 3), (596, 6), (264, 7), (609, 8), (260, 11), (261, 12), (531, 13), (268, 21), (269, 22), (271, 23)] (by decide +kernel) imp552
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut776_ok : okE [] ref776 (776, 6) = true := by decide +kernel
+theorem iref776 : ∀ e ∈ ref776, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref776] at he
+lemma imp776 : Imp [] 776 6 := imp_okE (e := (776, 6)) (Or.inl rfl) Ocut776_ok iref776
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp522 : Imp [] 522 5 := by
+  have h : Imp [] 522 5 := moveLower (dest := 517) [(261, 5), (531, 6), (260, 7), (518, 8), (264, 15), (609, 16), (596, 17), (265, 18), (269, 20), (271, 21), (268, 22), (270, 23)] (by decide +kernel) imp517
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp524 : Imp [] 524 5 := by
+  have h : Imp [] 524 5 := moveLower (dest := 517) [(221, 5), (531, 6), (222, 7), (518, 8), (223, 15), (570, 16), (557, 17), (224, 18), (229, 20), (232, 21), (230, 22), (231, 23)] (by decide +kernel) imp517
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut520_ok : okE [] ref520 (520, 8) = true := by decide +kernel
+theorem iref520 : ∀ e ∈ ref520, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref520, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp536
+  · exact imp552
+  · exact imp584
+  · exact imp648
+  · exact imp776
+  · exact imp521
+  · exact imp522
+  · exact imp524
+lemma imp520 : Imp [] 520 8 := imp_okE (e := (520, 8)) (Or.inl rfl) Ocut520_ok iref520
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp546 : Imp [] 546 7 := by
+  have h : Imp [] 546 7 := moveLower (dest := 545) [(518, 6), (300, 7), (531, 8), (304, 11), (303, 12), (609, 13), (648, 16), (635, 17), (306, 18), (309, 21), (308, 22), (310, 23)] (by decide +kernel) imp545
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp548 : Imp [] 548 6 := by
+  have h : Imp [] 548 6 := moveLower (dest := 532) [(308, 0), (300, 1), (557, 2), (635, 3), (309, 5), (518, 6), (302, 7), (648, 8), (310, 15), (531, 16), (570, 17), (306, 18)] (by decide +kernel) imp532
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut608_ok : okE [] ref608 (608, 5) = true := by decide +kernel
+theorem iref608 : ∀ e ∈ ref608, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref608] at he
+lemma imp608 : Imp [] 608 5 := imp_okE (e := (608, 5)) (Or.inl rfl) Ocut608_ok iref608
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp672 : Imp [] 672 5 := by
+  have h : Imp [] 672 5 := moveLower (dest := 608) [(557, 2), (570, 3), (287, 7), (531, 8), (290, 12), (609, 13), (635, 17), (293, 18), (295, 22), (297, 23)] (by decide +kernel) imp608
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut800_ok : okE [] ref800 (800, 5) = true := by decide +kernel
+theorem iref800 : ∀ e ∈ ref800, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref800] at he
+lemma imp800 : Imp [] 800 5 := imp_okE (e := (800, 5)) (Or.inl rfl) Ocut800_ok iref800
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut544_ok : okE [] ref544 (544, 8) = true := by decide +kernel
 theorem iref544 : ∀ e ∈ ref544, Imp [] e.1 e.2 := by
   intro e he
   simp only [ref544, List.mem_cons, List.not_mem_nil, or_false] at he
@@ -7430,6 +5894,38 @@ theorem iref544 : ∀ e ∈ ref544, Imp [] e.1 e.2 := by
   · exact imp672
   · exact imp800
 lemma imp544 : Imp [] 544 8 := imp_okE (e := (544, 8)) (Or.inl rfl) Ocut544_ok iref544
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp578 : Imp [] 578 7 := by
+  have h : Imp [] 578 7 := moveLower (dest := 545) [(531, 6), (299, 7), (518, 8), (306, 11), (305, 12), (648, 13), (609, 16), (596, 17), (304, 18), (310, 21), (307, 22), (309, 23)] (by decide +kernel) imp545
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp580 : Imp [] 580 5 := by
+  have h : Imp [] 580 5 := moveLower (dest := 517) [(309, 5), (518, 6), (302, 7), (648, 8), (310, 15), (531, 16), (570, 17), (306, 18), (307, 20), (299, 21), (301, 22), (305, 23)] (by decide +kernel) imp517
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut832_ok : okE [] ref832 (832, 5) = true := by decide +kernel
+theorem iref832 : ∀ e ∈ ref832, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref832] at he
+lemma imp832 : Imp [] 832 5 := imp_okE (e := (832, 5)) (Or.inl rfl) Ocut832_ok iref832
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut7_ok : okE [] ref7 (7, 4) = true := by decide +kernel
+theorem iref7 : ∀ e ∈ ref7, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref7] at he
+lemma imp7 : Imp [] 7 4 := imp_okE (e := (7, 4)) (Or.inl rfl) Ocut7_ok iref7
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp704 : Imp [] 704 4 := by
+  have h : Imp [] 704 4 := moveLower (dest := 7) [(267, 15), (531, 16), (570, 17), (271, 18), (609, 19), (266, 20), (260, 21), (262, 22), (268, 23), (596, 24)] (by decide +kernel) imp7
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut576_ok : okE [] ref576 (576, 8) = true := by decide +kernel
 theorem iref576 : ∀ e ∈ ref576, Imp [] e.1 e.2 := by
   intro e he
   simp only [ref576, List.mem_cons, List.not_mem_nil, or_false] at he
@@ -7443,19 +5939,29 @@ theorem iref576 : ∀ e ∈ ref576, Imp [] e.1 e.2 := by
   · exact imp832
   · exact imp704
 lemma imp576 : Imp [] 576 8 := imp_okE (e := (576, 8)) (Or.inl rfl) Ocut576_ok iref576
-theorem iref640 : ∀ e ∈ ref640, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref640, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp641
-  · exact imp642
-  · exact imp656
-  · exact imp648
-  · exact imp644
-  · exact imp672
-  · exact imp896
-  · exact imp704
-lemma imp640 : Imp [] 640 8 := imp_okE (e := (640, 8)) (Or.inl rfl) Ocut640_ok iref640
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp640 : Imp [] 640 8 := by
+  have h : Imp [] 640 8 := moveLower (dest := 576) [(288, 0), (557, 2), (570, 3), (286, 5), (287, 7), (531, 8), (596, 10), (290, 12), (609, 13), (292, 15), (635, 17), (293, 18), (294, 20), (295, 22), (297, 23)] (by decide +kernel) imp576
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp770 : Imp [] 770 7 := by
+  have h : Imp [] 770 7 := moveLower (dest := 577) [(300, 5), (299, 7), (517, 8), (634, 10), (305, 12), (647, 13), (303, 15), (595, 17), (304, 18), (308, 20), (307, 22), (309, 23)] (by decide +kernel) imp577
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp772 : Imp [] 772 5 := by
+  have h : Imp [] 772 5 := moveLower (dest := 517) [(308, 5), (634, 6), (300, 7), (556, 8), (309, 15), (647, 16), (517, 17), (302, 18), (307, 20), (305, 21), (299, 22), (301, 23)] (by decide +kernel) imp517
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp896 : Imp [] 896 5 := by
+  have h : Imp [] 896 5 := moveLower (dest := 832) [(288, 0), (555, 2), (286, 5), (287, 7), (594, 10), (290, 12), (292, 15), (633, 17), (294, 20), (295, 22)] (by decide +kernel) imp832
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut768_ok : okE [] ref768 (768, 8) = true := by decide +kernel
 theorem iref768 : ∀ e ∈ ref768, Imp [] e.1 e.2 := by
   intro e he
   simp only [ref768, List.mem_cons, List.not_mem_nil, or_false] at he
@@ -7469,132 +5975,32 @@ theorem iref768 : ∀ e ∈ ref768, Imp [] e.1 e.2 := by
   · exact imp832
   · exact imp896
 lemma imp768 : Imp [] 768 8 := imp_okE (e := (768, 8)) (Or.inl rfl) Ocut768_ok iref768
-theorem iref1 : ∀ e ∈ ref1, Imp [] e.1 e.2 := by
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp518 : Imp [] 518 5 := by
+  have h : Imp [] 518 5 := moveLower (dest := 517) [(299, 5), (518, 6), (300, 7), (531, 8), (305, 15), (648, 16), (635, 17), (306, 18), (307, 20), (309, 21), (308, 22), (310, 23)] (by decide +kernel) imp517
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp644 : Imp [] 644 5 := by
+  have h : Imp [] 644 5 := moveLower (dest := 517) [(295, 5), (557, 6), (287, 7), (635, 8), (297, 15), (570, 16), (531, 17), (293, 18), (294, 20), (288, 21), (286, 22), (292, 23)] (by decide +kernel) imp517
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut516_ok : okE [] ref516 (516, 7) = true := by decide +kernel
+theorem iref516 : ∀ e ∈ ref516, Imp [] e.1 e.2 := by
   intro e he
-  simp only [ref1, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp513
-  · exact imp17
-  · exact imp33
-  · exact imp65
-  · exact imp129
-  · exact imp257
-  · exact imp3
-  · exact imp5
-  · exact imp9
-lemma imp1 : Imp [] 1 10 := imp_okE (e := (1, 10)) (Or.inl rfl) Ocut1_ok iref1
-theorem iref2 : ∀ e ∈ ref2, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref2, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp514
-  · exact imp18
-  · exact imp34
-  · exact imp66
-  · exact imp130
-  · exact imp258
-  · exact imp3
-  · exact imp6
-  · exact imp10
-lemma imp2 : Imp [] 2 10 := imp_okE (e := (2, 10)) (Or.inl rfl) Ocut2_ok iref2
-theorem iref4 : ∀ e ∈ ref4, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref4, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp36
-  · exact imp5
-  · exact imp6
-  · exact imp12
-  · exact imp516
-  · exact imp20
-  · exact imp68
-  · exact imp132
-  · exact imp260
-lemma imp4 : Imp [] 4 9 := imp_okE (e := (4, 9)) (Or.inl rfl) Ocut4_ok iref4
-theorem iref8 : ∀ e ∈ ref8, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref8, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp520
-  · exact imp9
-  · exact imp10
-  · exact imp12
-  · exact imp24
-  · exact imp40
-  · exact imp72
-  · exact imp136
-  · exact imp264
-lemma imp8 : Imp [] 8 10 := certificate8 iref8
-theorem iref16 : ∀ e ∈ ref16, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref16, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp528
-  · exact imp17
-  · exact imp18
-  · exact imp272
-  · exact imp24
-  · exact imp48
-  · exact imp80
-  · exact imp144
-  · exact imp20
-lemma imp16 : Imp [] 16 10 := imp_okE (e := (16, 10)) (Or.inl rfl) Ocut16_ok iref16
-theorem iref32 : ∀ e ∈ ref32, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref32, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp33
-  · exact imp34
-  · exact imp36
-  · exact imp544
-  · exact imp40
-  · exact imp48
-  · exact imp96
-  · exact imp160
-  · exact imp288
-lemma imp32 : Imp [] 32 9 := imp_okE (e := (32, 9)) (Or.inl rfl) Ocut32_ok iref32
-theorem iref64 : ∀ e ∈ ref64, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref64, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp65
-  · exact imp66
-  · exact imp576
-  · exact imp72
-  · exact imp80
-  · exact imp68
-  · exact imp96
-  · exact imp320
-  · exact imp192
-lemma imp64 : Imp [] 64 9 := imp_okE (e := (64, 9)) (Or.inl rfl) Ocut64_ok iref64
-theorem iref128 : ∀ e ∈ ref128, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref128, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp129
-  · exact imp130
-  · exact imp640
-  · exact imp136
-  · exact imp144
-  · exact imp132
-  · exact imp160
-  · exact imp384
-  · exact imp192
-lemma imp128 : Imp [] 128 9 := imp_okE (e := (128, 9)) (Or.inl rfl) Ocut128_ok iref128
-theorem iref256 : ∀ e ∈ ref256, Imp [] e.1 e.2 := by
-  intro e he
-  simp only [ref256, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact imp257
-  · exact imp258
-  · exact imp272
-  · exact imp768
-  · exact imp264
-  · exact imp260
-  · exact imp288
-  · exact imp320
-  · exact imp384
-lemma imp256 : Imp [] 256 9 := imp_okE (e := (256, 9)) (Or.inl rfl) Ocut256_ok iref256
+  simp only [ref516, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp532
+  · exact imp548
+  · exact imp517
+  · exact imp518
+  · exact imp524
+  · exact imp580
+  · exact imp644
+  · exact imp772
+lemma imp516 : Imp [] 516 7 := imp_okE (e := (516, 7)) (Or.inl rfl) Ocut516_ok iref516
 theorem iref512 : ∀ e ∈ ref512, Imp [] e.1 e.2 := by
   intro e he
   simp only [ref512, List.mem_cons, List.not_mem_nil, or_false] at he
@@ -7609,6 +6015,879 @@ theorem iref512 : ∀ e ∈ ref512, Imp [] e.1 e.2 := by
   · exact imp768
   · exact imp516
 lemma imp512 : Imp [] 512 11 := certificate512 iref512
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut81_ok : okE [] ref81 (81, 7) = true := by decide +kernel
+theorem iref81 : ∀ e ∈ ref81, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref81] at he
+lemma imp81 : Imp [] 81 7 := imp_okE (e := (81, 7)) (Or.inl rfl) Ocut81_ok iref81
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp273 : Imp [] 273 7 := by
+  have h : Imp [] 273 7 := moveLower (dest := 81) [(315, 5), (314, 7), (552, 8), (578, 9), (643, 10), (318, 12), (630, 13), (656, 14), (317, 15), (591, 17), (316, 18), (617, 19)] (by decide +kernel) imp81
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut49_ok : okE [] ref49 (49, 6) = true := by decide +kernel
+theorem iref49 : ∀ e ∈ ref49, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref49] at he
+lemma imp49 : Imp [] 49 6 := imp_okE (e := (49, 6)) (Or.inl rfl) Ocut49_ok iref49
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp145 : Imp [] 145 6 := by
+  have h : Imp [] 145 6 := moveLower (dest := 49) [(566, 6), (314, 7), (553, 8), (579, 9), (319, 11), (318, 12), (631, 13), (657, 14), (605, 16), (592, 17), (316, 18), (618, 19)] (by decide +kernel) imp49
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut19_ok : okE [] ref19 (19, 5) = true := by decide +kernel
+theorem iref19 : ∀ e ∈ ref19, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref19] at he
+lemma imp19 : Imp [] 19 5 := imp_okE (e := (19, 5)) (Or.inl rfl) Ocut19_ok iref19
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut21_ok : okE [] ref21 (21, 4) = true := by decide +kernel
+theorem iref21 : ∀ e ∈ ref21, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref21] at he
+lemma imp21 : Imp [] 21 4 := imp_okE (e := (21, 4)) (Or.inl rfl) Ocut21_ok iref21
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp25 : Imp [] 25 4 := by
+  have h : Imp [] 25 4 := moveLower (dest := 21) [(276, 5), (564, 6), (275, 7), (551, 8), (577, 9), (278, 15), (603, 16), (590, 17), (277, 18), (616, 19)] (by decide +kernel) imp21
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut17_ok : okE [] ref17 (17, 8) = true := by decide +kernel
+theorem iref17 : ∀ e ∈ ref17, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref17, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp529
+  · exact imp81
+  · exact imp273
+  · exact imp49
+  · exact imp145
+  · exact imp19
+  · exact imp21
+  · exact imp25
+lemma imp17 : Imp [] 17 8 := imp_okE (e := (17, 8)) (Or.inl rfl) Ocut17_ok iref17
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut35_ok : okE [] ref35 (35, 6) = true := by decide +kernel
+theorem iref35 : ∀ e ∈ ref35, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref35] at he
+lemma imp35 : Imp [] 35 6 := imp_okE (e := (35, 6)) (Or.inl rfl) Ocut35_ok iref35
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut37_ok : okE [] ref37 (37, 6) = true := by decide +kernel
+theorem iref37 : ∀ e ∈ ref37, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref37] at he
+lemma imp37 : Imp [] 37 6 := imp_okE (e := (37, 6)) (Or.inl rfl) Ocut37_ok iref37
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut41_ok : okE [] ref41 (41, 5) = true := by decide +kernel
+theorem iref41 : ∀ e ∈ ref41, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref41] at he
+lemma imp41 : Imp [] 41 5 := imp_okE (e := (41, 5)) (Or.inl rfl) Ocut41_ok iref41
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut97_ok : okE [] ref97 (97, 5) = true := by decide +kernel
+theorem iref97 : ∀ e ∈ ref97, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref97] at he
+lemma imp97 : Imp [] 97 5 := imp_okE (e := (97, 5)) (Or.inl rfl) Ocut97_ok iref97
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut98_ok : okE [] ref98 (98, 5) = true := by decide +kernel
+theorem iref98 : ∀ e ∈ ref98, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref98] at he
+lemma imp98 : Imp [] 98 5 := imp_okE (e := (98, 5)) (Or.inl rfl) Ocut98_ok iref98
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp161 : Imp [] 161 5 := by
+  have h : Imp [] 161 5 := moveLower (dest := 98) [(557, 2), (570, 3), (583, 4), (329, 12), (609, 13), (622, 14), (635, 17), (332, 18), (661, 19), (334, 22), (336, 23), (674, 24)] (by decide +kernel) imp98
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut193_ok : okE [] ref193 (193, 4) = true := by decide +kernel
+theorem iref193 : ∀ e ∈ ref193, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref193] at he
+lemma imp193 : Imp [] 193 4 := imp_okE (e := (193, 4)) (Or.inl rfl) Ocut193_ok iref193
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp289 : Imp [] 289 4 := by
+  have h : Imp [] 289 4 := moveLower (dest := 193) [(328, 5), (556, 8), (582, 9), (647, 10), (634, 13), (660, 14), (330, 15), (329, 18), (621, 19), (335, 20), (334, 23), (673, 24)] (by decide +kernel) imp193
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut33_ok : okE [] ref33 (33, 8) = true := by decide +kernel
+theorem iref33 : ∀ e ∈ ref33, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref33, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp545
+  · exact imp35
+  · exact imp37
+  · exact imp49
+  · exact imp41
+  · exact imp97
+  · exact imp161
+  · exact imp289
+lemma imp33 : Imp [] 33 8 := imp_okE (e := (33, 8)) (Or.inl rfl) Ocut33_ok iref33
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp67 : Imp [] 67 6 := by
+  have h : Imp [] 67 6 := moveLower (dest := 35) [(331, 11), (332, 12), (648, 13), (661, 14), (596, 16), (609, 17), (330, 18), (622, 19), (333, 21), (336, 22), (335, 23), (674, 24)] (by decide +kernel) imp35
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut69_ok : okE [] ref69 (69, 5) = true := by decide +kernel
+theorem iref69 : ∀ e ∈ ref69, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref69] at he
+lemma imp69 : Imp [] 69 5 := imp_okE (e := (69, 5)) (Or.inl rfl) Ocut69_ok iref69
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp73 : Imp [] 73 5 := by
+  have h : Imp [] 73 5 := moveLower (dest := 41) [(596, 6), (330, 7), (609, 8), (622, 9), (327, 11), (328, 12), (570, 13), (583, 14), (333, 21), (335, 22), (336, 23), (674, 24)] (by decide +kernel) imp41
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut296_ok : okE [] ref296 (296, 5) = true := by decide +kernel
+theorem iref296 : ∀ e ∈ ref296, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref296] at he
+lemma imp296 : Imp [] 296 5 := imp_okE (e := (296, 5)) (Or.inl rfl) Ocut296_ok iref296
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp321 : Imp [] 321 5 := by
+  have h : Imp [] 321 5 := moveLower (dest := 296) [(330, 1), (595, 2), (621, 4), (647, 6), (331, 7), (660, 9), (328, 11), (327, 12), (582, 14), (335, 21), (333, 22), (673, 24)] (by decide +kernel) imp296
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut65_ok : okE [] ref65 (65, 8) = true := by decide +kernel
+theorem iref65 : ∀ e ∈ ref65, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref65, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp81
+  · exact imp577
+  · exact imp67
+  · exact imp69
+  · exact imp73
+  · exact imp97
+  · exact imp321
+  · exact imp193
+lemma imp65 : Imp [] 65 8 := imp_okE (e := (65, 8)) (Or.inl rfl) Ocut65_ok iref65
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp129 : Imp [] 129 8 := by
+  have h : Imp [] 129 8 := moveLower (dest := 33) [(570, 6), (327, 7), (557, 8), (583, 9), (332, 11), (331, 12), (635, 13), (661, 14), (609, 16), (596, 17), (329, 18), (622, 19), (336, 21), (333, 22), (334, 23), (674, 24)] (by decide +kernel) imp33
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp257 : Imp [] 257 8 := by
+  have h : Imp [] 257 8 := moveLower (dest := 65) [(328, 5), (327, 7), (556, 8), (582, 9), (647, 10), (331, 12), (634, 13), (660, 14), (330, 15), (595, 17), (329, 18), (621, 19), (335, 20), (333, 22), (334, 23), (673, 24)] (by decide +kernel) imp65
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp131 : Imp [] 131 6 := by
+  have h : Imp [] 131 6 := moveLower (dest := 35) [(331, 11), (332, 12), (635, 13), (661, 14), (596, 16), (609, 17), (329, 18), (622, 19), (333, 21), (336, 22), (334, 23), (674, 24)] (by decide +kernel) imp35
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp259 : Imp [] 259 6 := by
+  have h : Imp [] 259 6 := moveLower (dest := 35) [(329, 11), (330, 12), (595, 13), (621, 14), (634, 16), (647, 17), (331, 18), (660, 19), (334, 21), (335, 22), (333, 23), (673, 24)] (by decide +kernel) imp35
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp11 : Imp [] 11 4 := by
+  have h : Imp [] 11 4 := moveLower (dest := 7) [(329, 15), (596, 16), (609, 17), (330, 18), (622, 19), (334, 20), (333, 21), (336, 22), (335, 23), (674, 24)] (by decide +kernel) imp7
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut3_ok : okE [] ref3 (3, 7) = true := by decide +kernel
+theorem iref3 : ∀ e ∈ ref3, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref3, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp35
+  · exact imp67
+  · exact imp131
+  · exact imp259
+  · exact imp515
+  · exact imp19
+  · exact imp7
+  · exact imp11
+lemma imp3 : Imp [] 3 7 := imp_okE (e := (3, 7)) (Or.inl rfl) Ocut3_ok iref3
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp133 : Imp [] 133 5 := by
+  have h : Imp [] 133 5 := moveLower (dest := 41) [(570, 6), (327, 7), (557, 8), (583, 9), (332, 11), (331, 12), (635, 13), (661, 14), (336, 21), (333, 22), (334, 23), (674, 24)] (by decide +kernel) imp41
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp261 : Imp [] 261 5 := by
+  have h : Imp [] 261 5 := moveLower (dest := 41) [(647, 6), (331, 7), (634, 8), (660, 9), (328, 11), (327, 12), (556, 13), (582, 14), (335, 21), (333, 22), (334, 23), (673, 24)] (by decide +kernel) imp41
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp13 : Imp [] 13 4 := by
+  have h : Imp [] 13 4 := moveLower (dest := 7) [(327, 15), (557, 16), (570, 17), (328, 18), (583, 19), (333, 20), (334, 21), (336, 22), (335, 23), (674, 24)] (by decide +kernel) imp7
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut5_ok : okE [] ref5 (5, 7) = true := by decide +kernel
+theorem iref5 : ∀ e ∈ ref5, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref5, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp37
+  · exact imp69
+  · exact imp133
+  · exact imp261
+  · exact imp517
+  · exact imp7
+  · exact imp13
+  · exact imp21
+lemma imp5 : Imp [] 5 7 := imp_okE (e := (5, 7)) (Or.inl rfl) Ocut5_ok iref5
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp9 : Imp [] 9 7 := by
+  have h : Imp [] 9 7 := moveLower (dest := 5) [(328, 5), (570, 6), (327, 7), (557, 8), (583, 9), (330, 15), (609, 16), (596, 17), (329, 18), (622, 19), (335, 20), (336, 21), (333, 22), (334, 23), (674, 24)] (by decide +kernel) imp5
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut1_ok : okE [] ref1 (1, 10) = true := by decide +kernel
+theorem iref1 : ∀ e ∈ ref1, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref1, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp513
+  · exact imp17
+  · exact imp33
+  · exact imp65
+  · exact imp129
+  · exact imp257
+  · exact imp3
+  · exact imp5
+  · exact imp9
+lemma imp1 : Imp [] 1 10 := imp_okE (e := (1, 10)) (Or.inl rfl) Ocut1_ok iref1
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp2 : Imp [] 2 10 := by
+  have h : Imp [] 2 10 := moveLower (dest := 1) [(325, 5), (518, 6), (326, 7), (531, 8), (544, 9), (596, 10), (330, 11), (329, 12), (609, 13), (622, 14), (331, 15), (648, 16), (635, 17), (332, 18), (661, 19), (333, 20), (335, 21), (334, 22), (336, 23), (674, 24)] (by decide +kernel) imp1
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp10 : Imp [] 10 7 := by
+  have h : Imp [] 10 7 := moveLower (dest := 5) [(326, 5), (531, 6), (325, 7), (518, 8), (544, 9), (329, 15), (609, 16), (596, 17), (330, 18), (622, 19), (334, 20), (336, 21), (333, 22), (335, 23), (674, 24)] (by decide +kernel) imp5
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp12 : Imp [] 12 7 := by
+  have h : Imp [] 12 7 := moveLower (dest := 5) [(325, 5), (531, 6), (326, 7), (518, 8), (544, 9), (327, 15), (570, 16), (557, 17), (328, 18), (583, 19), (333, 20), (336, 21), (334, 22), (335, 23), (674, 24)] (by decide +kernel) imp5
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut56_ok : okE [] ref56 (56, 5) = true := by decide +kernel
+theorem iref56 : ∀ e ∈ ref56, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref56] at he
+lemma imp56 : Imp [] 56 5 := imp_okE (e := (56, 5)) (Or.inl rfl) Ocut56_ok iref56
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp88 : Imp [] 88 5 := by
+  have h : Imp [] 88 5 := moveLower (dest := 56) [(273, 1), (512, 2), (525, 3), (538, 4), (590, 6), (278, 7), (603, 8), (616, 9), (275, 11), (276, 12), (564, 13), (577, 14)] (by decide +kernel) imp56
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp152 : Imp [] 152 5 := by
+  have h : Imp [] 152 5 := moveLower (dest := 56) [(275, 1), (550, 2), (563, 3), (576, 4), (589, 6), (277, 7), (602, 8), (615, 9), (273, 11), (274, 12), (524, 13), (537, 14)] (by decide +kernel) imp56
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp26 : Imp [] 26 4 := by
+  have h : Imp [] 26 4 := moveLower (dest := 21) [(274, 5), (525, 6), (273, 7), (512, 8), (538, 9), (277, 15), (603, 16), (590, 17), (278, 18), (616, 19)] (by decide +kernel) imp21
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp28 : Imp [] 28 4 := by
+  have h : Imp [] 28 4 := moveLower (dest := 21) [(234, 5), (523, 6), (235, 7), (510, 8), (536, 9), (236, 15), (562, 16), (549, 17), (237, 18), (575, 19)] (by decide +kernel) imp21
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut24_ok : okE [] ref24 (24, 7) = true := by decide +kernel
+theorem iref24 : ∀ e ∈ ref24, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref24, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp280
+  · exact imp536
+  · exact imp56
+  · exact imp88
+  · exact imp152
+  · exact imp25
+  · exact imp26
+  · exact imp28
+lemma imp24 : Imp [] 24 7 := imp_okE (e := (24, 7)) (Or.inl rfl) Ocut24_ok iref24
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp44 : Imp [] 44 6 := by
+  have h : Imp [] 44 6 := moveLower (dest := 37) [(531, 6), (326, 7), (518, 8), (544, 9), (570, 16), (557, 17), (328, 18), (583, 19), (336, 21), (334, 22), (335, 23), (674, 24)] (by decide +kernel) imp37
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp42 : Imp [] 42 5 := by
+  have h : Imp [] 42 5 := moveLower (dest := 41) [(518, 6), (326, 7), (531, 8), (544, 9), (330, 11), (329, 12), (609, 13), (622, 14), (335, 21), (334, 22), (336, 23), (674, 24)] (by decide +kernel) imp41
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut104_ok : okE [] ref104 (104, 4) = true := by decide +kernel
+theorem iref104 : ∀ e ∈ ref104, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref104] at he
+lemma imp104 : Imp [] 104 4 := imp_okE (e := (104, 4)) (Or.inl rfl) Ocut104_ok iref104
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp168 : Imp [] 168 4 := by
+  have h : Imp [] 168 4 := moveLower (dest := 104) [(557, 2), (570, 3), (583, 4), (326, 7), (531, 8), (544, 9), (329, 12), (609, 13), (622, 14), (334, 22), (336, 23), (674, 24)] (by decide +kernel) imp104
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut40_ok : okE [] ref40 (40, 7) = true := by decide +kernel
+theorem iref40 : ∀ e ∈ ref40, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref40, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp44
+  · exact imp552
+  · exact imp41
+  · exact imp42
+  · exact imp56
+  · exact imp296
+  · exact imp104
+  · exact imp168
+lemma imp40 : Imp [] 40 7 := imp_okE (e := (40, 7)) (Or.inl rfl) Ocut40_ok iref40
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp72 : Imp [] 72 7 := by
+  have h : Imp [] 72 7 := moveLower (dest := 40) [(325, 1), (518, 2), (531, 3), (544, 4), (596, 6), (330, 7), (609, 8), (622, 9), (327, 11), (328, 12), (570, 13), (583, 14), (333, 21), (335, 22), (336, 23), (674, 24)] (by decide +kernel) imp40
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp136 : Imp [] 136 7 := by
+  have h : Imp [] 136 7 := moveLower (dest := 40) [(327, 1), (557, 2), (570, 3), (583, 4), (596, 6), (329, 7), (609, 8), (622, 9), (325, 11), (326, 12), (531, 13), (544, 14), (333, 21), (334, 22), (336, 23), (674, 24)] (by decide +kernel) imp40
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp265 : Imp [] 265 5 := by
+  have h : Imp [] 265 5 := moveLower (dest := 69) [(328, 5), (327, 7), (556, 8), (582, 9), (330, 15), (595, 17), (329, 18), (621, 19), (335, 20), (333, 22), (334, 23), (673, 24)] (by decide +kernel) imp69
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp266 : Imp [] 266 5 := by
+  have h : Imp [] 266 5 := moveLower (dest := 69) [(326, 5), (325, 7), (517, 8), (543, 9), (329, 15), (595, 17), (330, 18), (621, 19), (334, 20), (333, 22), (335, 23), (673, 24)] (by decide +kernel) imp69
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp268 : Imp [] 268 5 := by
+  have h : Imp [] 268 5 := moveLower (dest := 69) [(325, 5), (326, 7), (517, 8), (543, 9), (327, 15), (556, 17), (328, 18), (582, 19), (333, 20), (334, 22), (335, 23), (673, 24)] (by decide +kernel) imp69
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp328 : Imp [] 328 5 := by
+  have h : Imp [] 328 5 := moveLower (dest := 296) [(325, 1), (517, 2), (543, 4), (595, 6), (330, 7), (621, 9), (327, 11), (328, 12), (582, 14), (333, 21), (335, 22), (673, 24)] (by decide +kernel) imp296
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp392 : Imp [] 392 5 := by
+  have h : Imp [] 392 5 := moveLower (dest := 296) [(327, 1), (555, 2), (581, 4), (594, 6), (329, 7), (620, 9), (325, 11), (326, 12), (542, 14), (333, 21), (334, 22), (672, 24)] (by decide +kernel) imp296
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut264_ok : okE [] ref264 (264, 7) = true := by decide +kernel
+theorem iref264 : ∀ e ∈ ref264, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref264, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp280
+  · exact imp776
+  · exact imp265
+  · exact imp266
+  · exact imp268
+  · exact imp296
+  · exact imp328
+  · exact imp392
+lemma imp264 : Imp [] 264 7 := imp_okE (e := (264, 7)) (Or.inl rfl) Ocut264_ok iref264
+theorem iref8 : ∀ e ∈ ref8, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref8, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp520
+  · exact imp9
+  · exact imp10
+  · exact imp12
+  · exact imp24
+  · exact imp40
+  · exact imp72
+  · exact imp136
+  · exact imp264
+lemma imp8 : Imp [] 8 10 := certificate8 iref8
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp18 : Imp [] 18 8 := by
+  have h : Imp [] 18 8 := moveLower (dest := 17) [(312, 5), (514, 6), (313, 7), (527, 8), (540, 9), (592, 10), (317, 11), (316, 12), (605, 13), (618, 14), (318, 15), (644, 16), (631, 17), (319, 18), (657, 19)] (by decide +kernel) imp17
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp274 : Imp [] 274 7 := by
+  have h : Imp [] 274 7 := moveLower (dest := 81) [(313, 5), (312, 7), (513, 8), (539, 9), (630, 10), (318, 12), (643, 13), (656, 14), (316, 15), (591, 17), (317, 18), (617, 19)] (by decide +kernel) imp81
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp304 : Imp [] 304 5 := by
+  have h : Imp [] 304 5 := moveLower (dest := 98) [(629, 2), (642, 3), (655, 4), (313, 12), (512, 13), (538, 14), (551, 17), (315, 18), (577, 19), (316, 22), (317, 23), (616, 24)] (by decide +kernel) imp98
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp336 : Imp [] 336 5 := by
+  have h : Imp [] 336 5 := moveLower (dest := 97) [(312, 7), (513, 8), (539, 9), (318, 12), (643, 13), (656, 14), (591, 17), (317, 18), (617, 19), (314, 22), (315, 23), (578, 24)] (by decide +kernel) imp97
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp400 : Imp [] 400 5 := by
+  have h : Imp [] 400 5 := moveLower (dest := 97) [(314, 7), (552, 8), (578, 9), (318, 12), (630, 13), (656, 14), (591, 17), (316, 18), (617, 19), (312, 22), (313, 23), (539, 24)] (by decide +kernel) imp97
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut84_ok : okE [] ref84 (84, 4) = true := by decide +kernel
+theorem iref84 : ∀ e ∈ ref84, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref84] at he
+lemma imp84 : Imp [] 84 4 := imp_okE (e := (84, 4)) (Or.inl rfl) Ocut84_ok iref84
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp276 : Imp [] 276 4 := by
+  have h : Imp [] 276 4 := moveLower (dest := 84) [(318, 0), (630, 2), (643, 3), (656, 4), (312, 5), (313, 7), (513, 8), (539, 9), (314, 15), (552, 17), (315, 18), (578, 19)] (by decide +kernel) imp84
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut272_ok : okE [] ref272 (272, 8) = true := by decide +kernel
+theorem iref272 : ∀ e ∈ ref272, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref272, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp273
+  · exact imp274
+  · exact imp280
+  · exact imp784
+  · exact imp304
+  · exact imp336
+  · exact imp400
+  · exact imp276
+lemma imp272 : Imp [] 272 8 := imp_okE (e := (272, 8)) (Or.inl rfl) Ocut272_ok iref272
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp50 : Imp [] 50 6 := by
+  have h : Imp [] 50 6 := moveLower (dest := 49) [(514, 6), (313, 7), (527, 8), (540, 9), (317, 11), (316, 12), (605, 13), (618, 14), (644, 16), (631, 17), (319, 18), (657, 19)] (by decide +kernel) imp49
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut52_ok : okE [] ref52 (52, 5) = true := by decide +kernel
+theorem iref52 : ∀ e ∈ ref52, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref52] at he
+lemma imp52 : Imp [] 52 5 := imp_okE (e := (52, 5)) (Or.inl rfl) Ocut52_ok iref52
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut112_ok : okE [] ref112 (112, 4) = true := by decide +kernel
+theorem iref112 : ∀ e ∈ ref112, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref112] at he
+lemma imp112 : Imp [] 112 4 := imp_okE (e := (112, 4)) (Or.inl rfl) Ocut112_ok iref112
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp176 : Imp [] 176 4 := by
+  have h : Imp [] 176 4 := moveLower (dest := 112) [(553, 2), (566, 3), (579, 4), (313, 7), (527, 8), (540, 9), (316, 12), (605, 13), (618, 14), (631, 17), (319, 18), (657, 19)] (by decide +kernel) imp112
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut48_ok : okE [] ref48 (48, 7) = true := by decide +kernel
+theorem iref48 : ∀ e ∈ ref48, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref48, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp560
+  · exact imp49
+  · exact imp50
+  · exact imp52
+  · exact imp56
+  · exact imp304
+  · exact imp112
+  · exact imp176
+lemma imp48 : Imp [] 48 7 := imp_okE (e := (48, 7)) (Or.inl rfl) Ocut48_ok iref48
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp82 : Imp [] 82 6 := by
+  have h : Imp [] 82 6 := moveLower (dest := 49) [(527, 6), (312, 7), (514, 8), (540, 9), (319, 11), (318, 12), (644, 13), (657, 14), (605, 16), (592, 17), (317, 18), (618, 19)] (by decide +kernel) imp49
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp208 : Imp [] 208 4 := by
+  have h : Imp [] 208 4 := moveLower (dest := 104) [(592, 2), (605, 3), (618, 4), (312, 7), (527, 8), (540, 9), (314, 12), (566, 13), (579, 14), (318, 22), (319, 23), (657, 24)] (by decide +kernel) imp104
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut80_ok : okE [] ref80 (80, 7) = true := by decide +kernel
+theorem iref80 : ∀ e ∈ ref80, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref80, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp81
+  · exact imp592
+  · exact imp82
+  · exact imp88
+  · exact imp336
+  · exact imp84
+  · exact imp112
+  · exact imp208
+lemma imp80 : Imp [] 80 7 := imp_okE (e := (80, 7)) (Or.inl rfl) Ocut80_ok iref80
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp144 : Imp [] 144 7 := by
+  have h : Imp [] 144 7 := moveLower (dest := 80) [(314, 0), (553, 2), (566, 3), (579, 4), (312, 5), (313, 7), (527, 8), (540, 9), (592, 10), (316, 12), (605, 13), (618, 14), (318, 15), (631, 17), (319, 18), (657, 19)] (by decide +kernel) imp80
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp22 : Imp [] 22 4 := by
+  have h : Imp [] 22 4 := moveLower (dest := 21) [(312, 5), (514, 6), (313, 7), (527, 8), (540, 9), (318, 15), (644, 16), (631, 17), (319, 18), (657, 19)] (by decide +kernel) imp21
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp148 : Imp [] 148 4 := by
+  have h : Imp [] 148 4 := moveLower (dest := 84) [(314, 0), (553, 2), (566, 3), (579, 4), (312, 5), (313, 7), (527, 8), (540, 9), (318, 15), (631, 17), (319, 18), (657, 19)] (by decide +kernel) imp84
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut20_ok : okE [] ref20 (20, 6) = true := by decide +kernel
+theorem iref20 : ∀ e ∈ ref20, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref20, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp532
+  · exact imp52
+  · exact imp21
+  · exact imp22
+  · exact imp28
+  · exact imp84
+  · exact imp148
+  · exact imp276
+lemma imp20 : Imp [] 20 6 := imp_okE (e := (20, 6)) (Or.inl rfl) Ocut20_ok iref20
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut16_ok : okE [] ref16 (16, 10) = true := by decide +kernel
+theorem iref16 : ∀ e ∈ ref16, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref16, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp528
+  · exact imp17
+  · exact imp18
+  · exact imp272
+  · exact imp24
+  · exact imp48
+  · exact imp80
+  · exact imp144
+  · exact imp20
+lemma imp16 : Imp [] 16 10 := imp_okE (e := (16, 10)) (Or.inl rfl) Ocut16_ok iref16
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp38 : Imp [] 38 6 := by
+  have h : Imp [] 38 6 := moveLower (dest := 37) [(518, 6), (326, 7), (531, 8), (544, 9), (648, 16), (635, 17), (332, 18), (661, 19), (335, 21), (334, 22), (336, 23), (674, 24)] (by decide +kernel) imp37
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp100 : Imp [] 100 5 := by
+  have h : Imp [] 100 5 := moveLower (dest := 98) [(518, 2), (531, 3), (544, 4), (328, 12), (570, 13), (583, 14), (648, 17), (332, 18), (661, 19), (335, 22), (336, 23), (674, 24)] (by decide +kernel) imp98
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp164 : Imp [] 164 5 := by
+  have h : Imp [] 164 5 := moveLower (dest := 98) [(557, 2), (570, 3), (583, 4), (326, 12), (531, 13), (544, 14), (635, 17), (332, 18), (661, 19), (334, 22), (336, 23), (674, 24)] (by decide +kernel) imp98
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp292 : Imp [] 292 5 := by
+  have h : Imp [] 292 5 := moveLower (dest := 98) [(634, 2), (647, 3), (660, 4), (326, 12), (517, 13), (543, 14), (556, 17), (328, 18), (582, 19), (334, 22), (335, 23), (673, 24)] (by decide +kernel) imp98
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut36_ok : okE [] ref36 (36, 8) = true := by decide +kernel
+theorem iref36 : ∀ e ∈ ref36, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref36, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp37
+  · exact imp38
+  · exact imp44
+  · exact imp548
+  · exact imp52
+  · exact imp100
+  · exact imp164
+  · exact imp292
+lemma imp36 : Imp [] 36 8 := imp_okE (e := (36, 8)) (Or.inl rfl) Ocut36_ok iref36
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp6 : Imp [] 6 7 := by
+  have h : Imp [] 6 7 := moveLower (dest := 5) [(325, 5), (518, 6), (326, 7), (531, 8), (544, 9), (331, 15), (648, 16), (635, 17), (332, 18), (661, 19), (333, 20), (335, 21), (334, 22), (336, 23), (674, 24)] (by decide +kernel) imp5
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp70 : Imp [] 70 5 := by
+  have h : Imp [] 70 5 := moveLower (dest := 41) [(531, 6), (325, 7), (518, 8), (544, 9), (332, 11), (331, 12), (648, 13), (661, 14), (336, 21), (333, 22), (335, 23), (674, 24)] (by decide +kernel) imp41
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp76 : Imp [] 76 5 := by
+  have h : Imp [] 76 5 := moveLower (dest := 41) [(518, 6), (325, 7), (531, 8), (544, 9), (328, 11), (327, 12), (570, 13), (583, 14), (335, 21), (333, 22), (336, 23), (674, 24)] (by decide +kernel) imp41
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut196_ok : okE [] ref196 (196, 3) = true := by decide +kernel
+theorem iref196 : ∀ e ∈ ref196, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref196] at he
+lemma imp196 : Imp [] 196 3 := imp_okE (e := (196, 3)) (Or.inl rfl) Ocut196_ok iref196
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp324 : Imp [] 324 3 := by
+  have h : Imp [] 324 3 := moveLower (dest := 196) [(325, 0), (517, 3), (543, 4), (331, 5), (647, 8), (660, 9), (327, 15), (328, 18), (582, 19), (333, 20), (335, 23), (673, 24)] (by decide +kernel) imp196
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut68_ok : okE [] ref68 (68, 6) = true := by decide +kernel
+theorem iref68 : ∀ e ∈ ref68, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref68, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp69
+  · exact imp70
+  · exact imp76
+  · exact imp100
+  · exact imp580
+  · exact imp84
+  · exact imp196
+  · exact imp324
+lemma imp68 : Imp [] 68 6 := imp_okE (e := (68, 6)) (Or.inl rfl) Ocut68_ok iref68
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp132 : Imp [] 132 6 := by
+  have h : Imp [] 132 6 := moveLower (dest := 68) [(327, 0), (557, 2), (570, 3), (583, 4), (325, 5), (326, 7), (531, 8), (544, 9), (331, 15), (635, 17), (332, 18), (661, 19), (333, 20), (334, 22), (336, 23), (674, 24)] (by decide +kernel) imp68
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp260 : Imp [] 260 6 := by
+  have h : Imp [] 260 6 := moveLower (dest := 68) [(331, 0), (634, 2), (647, 3), (660, 4), (325, 5), (326, 7), (517, 8), (543, 9), (327, 15), (556, 17), (328, 18), (582, 19), (333, 20), (334, 22), (335, 23), (673, 24)] (by decide +kernel) imp68
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut4_ok : okE [] ref4 (4, 9) = true := by decide +kernel
+theorem iref4 : ∀ e ∈ ref4, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref4, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp36
+  · exact imp5
+  · exact imp6
+  · exact imp12
+  · exact imp516
+  · exact imp20
+  · exact imp68
+  · exact imp132
+  · exact imp260
+lemma imp4 : Imp [] 4 9 := imp_okE (e := (4, 9)) (Or.inl rfl) Ocut4_ok iref4
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp34 : Imp [] 34 8 := by
+  have h : Imp [] 34 8 := moveLower (dest := 33) [(518, 6), (326, 7), (531, 8), (544, 9), (330, 11), (329, 12), (609, 13), (622, 14), (648, 16), (635, 17), (332, 18), (661, 19), (335, 21), (334, 22), (336, 23), (674, 24)] (by decide +kernel) imp33
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut352_ok : okE [] ref352 (352, 3) = true := by decide +kernel
+theorem iref352 : ∀ e ∈ ref352, Imp [] e.1 e.2 := by
+  intro e he
+  simp [ref352] at he
+lemma imp352 : Imp [] 352 3 := imp_okE (e := (352, 3)) (Or.inl rfl) Ocut352_ok iref352
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut96_ok : okE [] ref96 (96, 6) = true := by decide +kernel
+theorem iref96 : ∀ e ∈ ref96, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref96, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp97
+  · exact imp98
+  · exact imp100
+  · exact imp608
+  · exact imp104
+  · exact imp112
+  · exact imp352
+lemma imp96 : Imp [] 96 6 := imp_okE (e := (96, 6)) (Or.inl rfl) Ocut96_ok iref96
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp160 : Imp [] 160 6 := by
+  have h : Imp [] 160 6 := moveLower (dest := 96) [(557, 2), (570, 3), (583, 4), (326, 7), (531, 8), (544, 9), (329, 12), (609, 13), (622, 14), (635, 17), (332, 18), (661, 19), (334, 22), (336, 23), (674, 24)] (by decide +kernel) imp96
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp290 : Imp [] 290 4 := by
+  have h : Imp [] 290 4 := moveLower (dest := 193) [(326, 5), (517, 8), (543, 9), (634, 10), (647, 13), (660, 14), (329, 15), (330, 18), (621, 19), (334, 20), (335, 23), (673, 24)] (by decide +kernel) imp193
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp416 : Imp [] 416 3 := by
+  have h : Imp [] 416 3 := moveLower (dest := 352) [(555, 2), (581, 4), (326, 7), (542, 9), (329, 12), (620, 14), (633, 17), (659, 19), (334, 22), (672, 24)] (by decide +kernel) imp352
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut288_ok : okE [] ref288 (288, 6) = true := by decide +kernel
+theorem iref288 : ∀ e ∈ ref288, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref288, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp292
+  · exact imp296
+  · exact imp304
+  · exact imp800
+  · exact imp289
+  · exact imp290
+  · exact imp352
+  · exact imp416
+lemma imp288 : Imp [] 288 6 := imp_okE (e := (288, 6)) (Or.inl rfl) Ocut288_ok iref288
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut32_ok : okE [] ref32 (32, 9) = true := by decide +kernel
+theorem iref32 : ∀ e ∈ ref32, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref32, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp33
+  · exact imp34
+  · exact imp36
+  · exact imp544
+  · exact imp40
+  · exact imp48
+  · exact imp96
+  · exact imp160
+  · exact imp288
+lemma imp32 : Imp [] 32 9 := imp_okE (e := (32, 9)) (Or.inl rfl) Ocut32_ok iref32
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp66 : Imp [] 66 8 := by
+  have h : Imp [] 66 8 := moveLower (dest := 33) [(531, 6), (325, 7), (518, 8), (544, 9), (332, 11), (331, 12), (648, 13), (661, 14), (609, 16), (596, 17), (330, 18), (622, 19), (336, 21), (333, 22), (335, 23), (674, 24)] (by decide +kernel) imp33
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp322 : Imp [] 322 5 := by
+  have h : Imp [] 322 5 := moveLower (dest := 97) [(325, 7), (517, 8), (543, 9), (331, 12), (647, 13), (660, 14), (595, 17), (330, 18), (621, 19), (333, 22), (335, 23), (673, 24)] (by decide +kernel) imp97
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut320_ok : okE [] ref320 (320, 6) = true := by decide +kernel
+theorem iref320 : ∀ e ∈ ref320, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref320, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp321
+  · exact imp322
+  · exact imp328
+  · exact imp336
+  · exact imp832
+  · exact imp324
+  · exact imp352
+lemma imp320 : Imp [] 320 6 := imp_okE (e := (320, 6)) (Or.inl rfl) Ocut320_ok iref320
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp194 : Imp [] 194 4 := by
+  have h : Imp [] 194 4 := moveLower (dest := 193) [(325, 5), (531, 8), (544, 9), (596, 10), (609, 13), (622, 14), (331, 15), (332, 18), (661, 19), (333, 20), (336, 23), (674, 24)] (by decide +kernel) imp193
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp200 : Imp [] 200 4 := by
+  have h : Imp [] 200 4 := moveLower (dest := 104) [(596, 2), (609, 3), (622, 4), (325, 7), (531, 8), (544, 9), (327, 12), (570, 13), (583, 14), (333, 22), (336, 23), (674, 24)] (by decide +kernel) imp104
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut192_ok : okE [] ref192 (192, 5) = true := by decide +kernel
+theorem iref192 : ∀ e ∈ ref192, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref192, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp193
+  · exact imp194
+  · exact imp200
+  · exact imp208
+  · exact imp704
+  · exact imp196
+lemma imp192 : Imp [] 192 5 := imp_okE (e := (192, 5)) (Or.inl rfl) Ocut192_ok iref192
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut64_ok : okE [] ref64 (64, 9) = true := by decide +kernel
+theorem iref64 : ∀ e ∈ ref64, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref64, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp65
+  · exact imp66
+  · exact imp576
+  · exact imp72
+  · exact imp80
+  · exact imp68
+  · exact imp96
+  · exact imp320
+  · exact imp192
+lemma imp64 : Imp [] 64 9 := imp_okE (e := (64, 9)) (Or.inl rfl) Ocut64_ok iref64
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp128 : Imp [] 128 9 := by
+  have h : Imp [] 128 9 := moveLower (dest := 64) [(327, 0), (557, 2), (570, 3), (583, 4), (325, 5), (326, 7), (531, 8), (544, 9), (596, 10), (329, 12), (609, 13), (622, 14), (331, 15), (635, 17), (332, 18), (661, 19), (333, 20), (334, 22), (336, 23), (674, 24)] (by decide +kernel) imp64
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp258 : Imp [] 258 8 := by
+  have h : Imp [] 258 8 := moveLower (dest := 65) [(326, 5), (325, 7), (517, 8), (543, 9), (634, 10), (331, 12), (647, 13), (660, 14), (329, 15), (595, 17), (330, 18), (621, 19), (334, 20), (333, 22), (335, 23), (673, 24)] (by decide +kernel) imp65
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma imp384 : Imp [] 384 6 := by
+  have h : Imp [] 384 6 := moveLower (dest := 320) [(327, 0), (555, 2), (581, 4), (325, 5), (326, 7), (542, 9), (594, 10), (329, 12), (620, 14), (331, 15), (633, 17), (659, 19), (333, 20), (334, 22), (672, 24)] (by decide +kernel) imp320
+  exact fun q hq => h q (by omega)
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+theorem Ocut256_ok : okE [] ref256 (256, 9) = true := by decide +kernel
+theorem iref256 : ∀ e ∈ ref256, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [ref256, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact imp257
+  · exact imp258
+  · exact imp272
+  · exact imp768
+  · exact imp264
+  · exact imp260
+  · exact imp288
+  · exact imp320
+  · exact imp384
+lemma imp256 : Imp [] 256 9 := imp_okE (e := (256, 9)) (Or.inl rfl) Ocut256_ok iref256
 theorem ipicked : ∀ e ∈ picked, Imp [] e.1 e.2 := by
   intro e he
   simp only [picked, List.mem_cons, List.not_mem_nil, or_false] at he
