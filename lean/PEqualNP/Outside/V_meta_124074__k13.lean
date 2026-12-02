@@ -1195,7 +1195,6 @@ def representativePairs (l : ℕ) : ℕ := Nat.land l (2 ^ 160 - 1)
 def signsBad (d : Bool) (l o : ℕ) (v : List W) : Bool :=
   (d && !(signsSearch (representativePairs l) v 0)) || rect d l o v []
 
-
 def rawTst (d : Bool) (l e : Nat) (v : List W) (F : Nat → Bool) : Bool :=
   (fun n => boolBranch
     (boolBranch (F 0) (boolBranch (boolBranch (F 1) (F 0) (flk l (wst d l v) v star)) false (bip l (wst d l v) v []))
@@ -4193,9 +4192,8 @@ lemma one1 {Z L : ℕ} (h : Imp [] Z L) : ∀ e ∈ [(Z, L)], Imp [] e.1 e.2 := 
 
 end Lower74Signed
 
-
 namespace Table124074
--- Circuit evaluation and truth-table relabelling are adapted from V_meta_123857__k12.
+
 open Lower74Signed
 open PEqualNP.CircuitLowerBounds PEqualNP.MetaComplexity
 section circuit
@@ -4944,7 +4942,6 @@ theorem liveBanOfSigned (limit g s : ℕ) (wires : List ℕ)
 
 end Lower74Assembly
 
-
 namespace Lower74Assembly
 open Table124074 Lower74Cuts
 open Lower74Signed
@@ -5398,7 +5395,6 @@ lemma excludeExact {E Q : List (ℕ × ℕ)} {Z L k t : ℕ} {V : List ℕ}
   · exact Or.inr hx
 end Lower74Signed
 
-
 namespace Lower74Signed.GridCertificate
 open Lower74Assembly
 
@@ -5477,7 +5473,6 @@ lemma caseFromParts (g s : Nat) (setup : ready g s = true)
 
 end Lower74Signed.GridCertificate
 
-
 namespace Lower74Signed.GridCertificate
 open Lower74Assembly
 
@@ -5505,7 +5500,6 @@ lemma caseFromReferences (g s : Nat) (Q : List (Nat × Nat)) (setup : ready g s 
     (by simp [E,six]) legal (by omega) (by decide) setup.1.2 setup.2 refs pass) hm
 
 end Lower74Signed.GridCertificate
-
 
 namespace Lower74Assembly
 open Table124074
@@ -5549,7 +5543,6 @@ lemma checkedCons {α : Type} {f : α → Bool} {a : α} {tail : List α} (h : f
     (more : tail.all f = true) : (a::tail).all f = true := by simp [h,more]
 end Lower74Signed
 
-
 namespace Table124074
 open PEqualNP.CircuitLowerBounds PEqualNP.MetaComplexity PEqualNP.Represents
 
@@ -5570,8 +5563,6 @@ theorem upper13 : ∃ C : Circuit, FanInTwo C ∧ NestedCover.ReadsBack 10 C ∧
   · decide +kernel
 
 end Table124074
-
-
 
 namespace Lower74Cuts
 open Table124074
@@ -6749,8 +6740,6 @@ set_option maxHeartbeats 0 in
 theorem count : coveredPairs.length = 595 := by decide +kernel
 end PaidRows74.PackedCheckpoint
 
-
-
 namespace Lower74Signed
 def rect2 : RectangleRun := RectangleRun.read 0x280902007018050100354001 [decodeRow 19 0x195132624d44998931922e244e45a88b31163225c44ac8790ce3216641cc837106b20ce4,
 decodeRow 28 0xc889510e622c6438a8b131a2323443588a990d2a324c548c87110b229543298651907220d46198c31983a186c30cc817102b204e4,
@@ -6822,7 +6811,6 @@ theorem closedRectangle129 : cutBound 1023 950 879450 9 := by
   rfl
 end Lower74Signed
 
-
 namespace Lower74Signed.GridCertificate.Packed
 open Lower74Assembly Lower74Cuts Table124074
 
@@ -6881,7 +6869,6 @@ lemma caseWith (g s : Nat) (bank : List CertifiedCut) (rows : List Projection)
   simpa only [List.mem_singleton, forall_eq, Bool.not_eq_true'] using pass
 
 end Lower74Signed.GridCertificate.Packed
-
 
 namespace Lower74Signed.GridCertificate.Packed
 open Lower74Assembly
@@ -7053,14 +7040,6 @@ structure SignedGroup where
   verified : Bans support
 def DirectTask.done (d : DirectTask) : Prop := Lower74Assembly.liveBan 11 d.gate d.support
 
-theorem DirectTask.byModes (d : DirectTask) (plan : Nat → List (Nat × Nat))
-    (setup : ready d.gate d.support && pOk 0 (bounds (projectionRow d.length d.recipe)) &&
-      (projectionRow d.length d.recipe).all (transferOK bank d.gate d.support) = true)
-    (complete : completePlan d.gate d.support plan = true)
-    (checks : (modeJobs d.gate d.support plan).all
-      (modePass d.gate d.support (bounds (projectionRow d.length d.recipe))) = true) : d.done :=
-  caseWithModes d.gate d.support bank (projectionRow d.length d.recipe) plan setup complete checks
-
 def coveredTasks (jobs : List DirectTask) := ∀ d ∈ jobs, DirectTask.done d
 
 theorem taskHead {d : DirectTask} {tail : List DirectTask}
@@ -7086,7 +7065,7 @@ theorem modeStep {d : DirectTask} {tail : List DirectTask}
     (checks : (modeJobs d.gate d.support d.plan).all
       (modePass d.gate d.support (bounds (projectionRow d.length d.recipe))) = true)
     (rest : coveredTasks tail) : coveredTasks (d :: tail) :=
-  taskHead (d.byModes d.plan setup complete checks) rest
+  taskHead (caseWithModes d.gate d.support bank (projectionRow d.length d.recipe) d.plan setup complete checks) rest
 
 theorem noTasks : coveredTasks [] := by intro d mem; simp at mem
 
@@ -7097,22 +7076,22 @@ def SignedGroup.existing (jobs : List DocumentedCase) : SignedGroup := by
   exact d.verified
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-def group0 : SignedGroup := SignedGroup.withCoverage [⟨1023,509,16,0x15516334cc1500c0145332c073280b6c02600801,15⟩, ⟨1023,511,0,0,0⟩, ⟨1023,959,0,0,0⟩, ⟨1023,1015,16,0x15c380dc6c1ac36460ce6c85645db10080b09801,0⟩, ⟨1023,1021,16,0x9db404c056cc0c018101540702c2607c0215001,0⟩, ⟨1023,1023,0,0,3⟩, ⟨31775,507,16,0x15427334106d4050e40c330ca14c070880400801,15⟩, ⟨31775,511,0,0,0⟩] (by
-  iterate 8 (apply modeStep (by decide +kernel) (by decide +kernel) (by
+def group0 : SignedGroup := SignedGroup.withCoverage [⟨1023,509,16,0x15516334cc1500c0145332c073280b6c02600801,15⟩, ⟨1023,511,0,0,0⟩, ⟨1023,959,0,0,0⟩, ⟨1023,1015,16,0x15c380dc6c1ac36460ce6c85645db10080b09801,0⟩, ⟨1023,1021,16,0x9db404c056cc0c018101540702c2607c0215001,0⟩, ⟨1023,1023,0,0,3⟩] (by
+  iterate 6 (apply modeStep (by decide +kernel) (by decide +kernel) (by
     repeat' apply addMode (by decide +kernel)
     rfl))
   exact noTasks)
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-def group1 : SignedGroup := SignedGroup.withCoverage [⟨31775,958,16,0x3ccf160180146d03808034940a0930040306804,6⟩, ⟨31775,959,0,0,6⟩, ⟨31775,979,16,0x1b9b64751c06d1b00d1a4640434cd2344d000801,14⟩, ⟨31775,982,16,0x6e5b8349b71bcd105002004d3474d04640306c04,14⟩, ⟨31775,988,16,0x61bb25406481ba1bc0847c0d0091e0040335004,14⟩, ⟨31775,989,16,0x40080a80d1bc1c090120a423018d400c0201001,6⟩, ⟨31775,991,0,0,6⟩, ⟨31775,1015,16,0xe82c1ac570482b0dcd50180506c030081401001,6⟩] (by
-  iterate 8 (apply modeStep (by decide +kernel) (by decide +kernel) (by
+def group1 : SignedGroup := SignedGroup.withCoverage [⟨31775,982,16,0x6e5b8349b71bcd105002004d3474d04640306c04,14⟩] (by
+  iterate 1 (apply modeStep (by decide +kernel) (by decide +kernel) (by
     repeat' apply addMode (by decide +kernel)
     rfl))
   exact noTasks)
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-def group2 : SignedGroup := SignedGroup.withCoverage [⟨31775,1017,16,0x489bc05521014130180c09c07040030102a00801,6⟩, ⟨31775,1019,16,0x25812054380141315406030270400700c0400801,6⟩, ⟨31775,1021,0,0,6⟩, ⟨31775,1022,16,0x3c3b0141803806058930440d0200248c0100c04,6⟩, ⟨31775,1023,0,0,2⟩, ⟨1047552,503,16,0x340802403094981c059358970e5be08853011bd,0⟩, ⟨1047552,959,0,0,6⟩, ⟨1047552,1013,16,0x61c2361c1035c001808045bf05809490d700c04,6⟩] (by
-  iterate 8 (apply modeStep (by decide +kernel) (by decide +kernel) (by
+def group2 : SignedGroup := SignedGroup.withCoverage [⟨1047552,503,16,0x340802403094981c059358970e5be08853011bd,0⟩, ⟨1047552,959,0,0,6⟩, ⟨1047552,1013,16,0x61c2361c1035c001808045bf05809490d700c04,6⟩] (by
+  iterate 3 (apply modeStep (by decide +kernel) (by decide +kernel) (by
     repeat' apply addMode (by decide +kernel)
     rfl))
   exact noTasks)
@@ -7125,43 +7104,43 @@ def group3 : SignedGroup := SignedGroup.withCoverage [⟨1047552,1015,16,0x61264
   exact noTasks)
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-def group4 : SignedGroup := SignedGroup.withCoverage [⟨1082431,950,16,0x760df03c7375c9c1d47426cde758dd0500b028dc,14⟩, ⟨1082431,959,0,0,6⟩, ⟨1082431,1015,0,0,6⟩, ⟨1082431,1023,0,0,2⟩, ⟨1083361,991,16,0x2880e074a12805d0ed397649f0c09e0289d02c26,2⟩, ⟨1113121,507,16,0x4ec0503c5d3313a074760441e01c223800402c0a,6⟩, ⟨1113121,511,0,0,6⟩, ⟨1113121,991,16,0xf0180ec050381176806020160340b4f00a00c04,6⟩] (by
-  iterate 8 (apply modeStep (by decide +kernel) (by decide +kernel) (by
+def group4 : SignedGroup := SignedGroup.withCoverage [] (by
+  iterate 0 (apply modeStep (by decide +kernel) (by decide +kernel) (by
     repeat' apply addMode (by decide +kernel)
     rfl))
   exact noTasks)
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-def group5 : SignedGroup := SignedGroup.withCoverage [⟨1113121,1023,0,0,3⟩, ⟨4194304,495,16,0x76cd625c7828d3e110533852f10c774f4420c400,0⟩, ⟨4194304,879,16,0x5194538d441107850ce2508e15053e5013d4fc00,6⟩, ⟨4194304,895,16,0x111e0391df779dd7714650d4250545511404fc00,2⟩, ⟨4329631,511,0,0,6⟩, ⟨4329631,855,16,0x8c0c468d546d1c791e3788d3348d13400278401,6⟩, ⟨4329631,861,16,0x294240a4a4048151782304c0c0a8060400251c01,14⟩, ⟨4329631,893,16,0x488150ad215201309c0c01407018100002a00801,6⟩] (by
-  iterate 8 (apply modeStep (by decide +kernel) (by decide +kernel) (by
+def group5 : SignedGroup := SignedGroup.withCoverage [⟨4194304,495,16,0x76cd625c7828d3e110533852f10c774f4420c400,0⟩, ⟨4194304,879,16,0x5194538d441107850ce2508e15053e5013d4fc00,6⟩, ⟨4194304,895,16,0x111e0391df779dd7714650d4250545511404fc00,2⟩] (by
+  iterate 3 (apply modeStep (by decide +kernel) (by decide +kernel) (by
     repeat' apply addMode (by decide +kernel)
     rfl))
   exact noTasks)
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-def group6 : SignedGroup := SignedGroup.withCoverage [⟨4329631,959,0,0,6⟩, ⟨4329631,991,16,0x4815530e652c131bc0c52810394065240200001,6⟩, ⟨4329631,1015,0,0,6⟩, ⟨4329631,1020,16,0x140707c471182d0bc601045f39c2a1140200400,6⟩, ⟨4329631,1021,0,0,6⟩, ⟨4329631,1023,0,0,2⟩, ⟨4357252,823,16,0x7940553d4e3a81b1d47426ca63a4e800c1453404,14⟩, ⟨4357252,830,16,0xf1e6544181b40f33c0e0a008034a700c1a54004,14⟩] (by
-  iterate 8 (apply modeStep (by decide +kernel) (by decide +kernel) (by
+def group6 : SignedGroup := SignedGroup.withCoverage [] (by
+  iterate 0 (apply modeStep (by decide +kernel) (by decide +kernel) (by
     repeat' apply addMode (by decide +kernel)
     rfl))
   exact noTasks)
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-def group7 : SignedGroup := SignedGroup.withCoverage [⟨4357252,959,16,0xc8ec1ec7a2acaa3ac792a4580a0a800c1a00004,6⟩, ⟨4357252,1015,16,0x143f0385c0180f1006e020480e80306c1400004,6⟩, ⟨4357252,1021,0,0,6⟩, ⟨4357252,1023,0,0,2⟩, ⟨5412005,477,16,0x91557a4f0365e83bca43695454d523b8ed001e7,14⟩, ⟨5412005,478,16,0x7d0111e0ac7cdf27c5f07bdee02ded7b1eb001ea,0⟩, ⟨5412005,479,16,0x1f4431c01c1647c108392b0770b83102c4902800,6⟩, ⟨5412005,511,16,0x141d01c2e0780f1d8110c47d164431080b0000a,6⟩] (by
-  iterate 8 (apply modeStep (by decide +kernel) (by decide +kernel) (by
+def group7 : SignedGroup := SignedGroup.withCoverage [⟨5412005,477,16,0x91557a4f0365e83bca43695454d523b8ed001e7,14⟩, ⟨5412005,478,16,0x7d0111e0ac7cdf27c5f07bdee02ded7b1eb001ea,0⟩, ⟨5412005,479,16,0x1f4431c01c1647c108392b0770b83102c4902800,6⟩, ⟨5412005,511,16,0x141d01c2e0780f1d8110c47d164431080b0000a,6⟩] (by
+  iterate 4 (apply modeStep (by decide +kernel) (by decide +kernel) (by
     repeat' apply addMode (by decide +kernel)
     rfl))
   exact noTasks)
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-def group8 : SignedGroup := SignedGroup.withCoverage [⟨5412005,959,16,0x184342b4051fc1d1607e01d560cc9c0680b0000a,6⟩, ⟨5412005,983,16,0x1cdf60e85c55c3f1206e3c4407d41402c0a12400,4⟩, ⟨5412005,989,16,0x560f11142a104e70281c2b8a5091553c0a43b400,0⟩, ⟨5412005,991,16,0x7edfa7e5567e1f755d583c40b0281c2b07c12400,2⟩, ⟨5412005,1015,0,0,6⟩, ⟨5412005,1021,0,0,2⟩, ⟨5412005,1023,0,0,2⟩, ⟨8659231,509,16,0x2c0af054f4030103ccef024023c8ee05c6212801,6⟩] (by
-  iterate 8 (apply modeStep (by decide +kernel) (by decide +kernel) (by
+def group8 : SignedGroup := SignedGroup.withCoverage [⟨5412005,959,16,0x184342b4051fc1d1607e01d560cc9c0680b0000a,6⟩, ⟨5412005,983,16,0x1cdf60e85c55c3f1206e3c4407d41402c0a12400,4⟩, ⟨5412005,989,16,0x560f11142a104e70281c2b8a5091553c0a43b400,0⟩, ⟨5412005,991,16,0x7edfa7e5567e1f755d583c40b0281c2b07c12400,2⟩] (by
+  iterate 4 (apply modeStep (by decide +kernel) (by decide +kernel) (by
     repeat' apply addMode (by decide +kernel)
     rfl))
   exact noTasks)
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-def group9 : SignedGroup := SignedGroup.withCoverage [⟨8659231,511,16,0x2c8152c5fd7f0103d00c564220240205c6212801,2⟩, ⟨8659231,767,16,0x18b48055a05a007fc07025fe2cc170086212801,6⟩, ⟨8659231,959,0,0,6⟩, ⟨8659231,991,0,0,6⟩, ⟨8659231,1023,0,0,2⟩, ⟨12988812,255,16,0x570771095b0e6042d6030b82212c310241780800,4⟩, ⟨12988812,509,16,0x114801101003cd93695d5484b550f33c80900017,6⟩, ⟨12988812,511,16,0x3c100e4b5030440742e12c080c4b60880900017,6⟩] (by
-  iterate 8 (apply modeStep (by decide +kernel) (by decide +kernel) (by
+def group9 : SignedGroup := SignedGroup.withCoverage [⟨12988812,255,16,0x570771095b0e6042d6030b82212c310241780800,4⟩, ⟨12988812,509,16,0x114801101003cd93695d5484b550f33c80900017,6⟩, ⟨12988812,511,16,0x3c100e4b5030440742e12c080c4b60880900017,6⟩] (by
+  iterate 3 (apply modeStep (by decide +kernel) (by decide +kernel) (by
     repeat' apply addMode (by decide +kernel)
     rfl))
   exact noTasks)
@@ -7174,8 +7153,8 @@ def group10 : SignedGroup := SignedGroup.withCoverage [⟨12988812,703,16,0x2a07
   exact noTasks)
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-def group11 : SignedGroup := SignedGroup.withCoverage [⟨12988812,1019,0,0,6⟩, ⟨12988812,1021,0,0,6⟩, ⟨12988812,1023,0,0,2⟩, ⟨16236015,446,16,0x84d51191691b6120d16803a1159c848420f00c83,6⟩, ⟨16236015,447,16,0x858df1b6158500e1fc64019670d0840156800c83,6⟩, ⟨16236015,507,16,0x5ae1c0d0f886c131916a86a1986217210032d883,6⟩, ⟨16236015,509,16,0xf0ed360f8018131902f8784b1161d2100500c83,6⟩, ⟨16236015,511,16,0x2e03e0f043018343e00e04c640ec05210b600c83,6⟩] (by
-  iterate 8 (apply modeStep (by decide +kernel) (by decide +kernel) (by
+def group11 : SignedGroup := SignedGroup.withCoverage [⟨12988812,1019,0,0,6⟩, ⟨12988812,1021,0,0,6⟩, ⟨12988812,1023,0,0,2⟩, ⟨16236015,507,16,0x5ae1c0d0f886c131916a86a1986217210032d883,6⟩] (by
+  iterate 4 (apply modeStep (by decide +kernel) (by decide +kernel) (by
     repeat' apply addMode (by decide +kernel)
     rfl))
   exact noTasks)
@@ -7208,7 +7187,6 @@ lemma shared2 : Bans (reuse2.flatMap labels) := fromFamilies (src := (bank.getD 
 def known := ((((PackedCheckpoint.coveredPairs ++ extra) ++ reuse0.flatMap labels) ++ reuse1.flatMap labels) ++ reuse2.flatMap labels)
 lemma proved : Bans known := (appendBans (appendBans (appendBans (appendBans PackedCheckpoint.certified extraProofs) shared0) shared1) shared2)
 end Lower74Signed.GridCertificate.PackedSnapshot
-
 
 namespace Lower74Assembly.MaskCoverage
 
@@ -7407,10 +7385,27 @@ lemma directProof : bansAt 10 direct := by
   · exact ten4357252s883
   · exact ten4357252s889
   · exact ten4357252s891
-def pool := rectangles ++ direct
+theorem tenHead {g s : Nat} {tail : List (Nat × Nat)}
+    (setup : GridCertificate.ready g s = true) (checked : GridCertificate.tenPass g s [] = true)
+    (rest : bansAt 10 tail) : bansAt 10 ((g,s) :: tail) := by
+  intro p hp
+  rcases List.mem_cons.1 hp with h | h
+  · subst p
+    exact GridCertificate.atTenEmpty g s setup checked
+  · exact rest p h
+
+def deferredTen : List (Nat × Nat) := [(31775,507), (31775,511), (31775,958), (31775,959), (31775,979), (31775,988), (31775,989), (31775,991), (31775,1015), (31775,1017), (31775,1019), (31775,1021), (31775,1022), (31775,1023), (1082431,950), (1082431,959), (1082431,1015), (1082431,1023), (1083361,991), (1113121,507), (1113121,511), (1113121,991), (1113121,1023), (4329631,511), (4329631,855), (4329631,861), (4329631,893), (4329631,959), (4329631,991), (4329631,1015), (4329631,1020), (4329631,1021), (4329631,1023), (4357252,823), (4357252,830), (4357252,959), (4357252,1015), (4357252,1021), (4357252,1023), (5412005,1015), (5412005,1021), (5412005,1023), (8659231,509), (8659231,511), (8659231,767), (8659231,959), (8659231,991), (8659231,1023), (16236015,446), (16236015,447), (16236015,509), (16236015,511)]
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
-lemma allChecked : bansAt 10 pool := appendBansAt rectProof directProof
+theorem deferredTenChecked : bansAt 10 deferredTen := by
+  iterate 52 (apply tenHead (by decide +kernel) (by decide +kernel))
+  intro p h
+  simp at h
+
+def pool := (rectangles ++ direct) ++ deferredTen
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+lemma allChecked : bansAt 10 pool := appendBansAt (appendBansAt rectProof directProof) deferredTenChecked
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
 theorem all760 : MinimalCanonical.exactCases.all pool.contains = true := MaskCoverage.receiptsChecked pool (MinimalCanonical.seedRows.map orbitView) (by decide +kernel)
@@ -7422,7 +7417,6 @@ theorem lower : ¬ Sol Z0 mask5 target5 11 available := by
     allChecked p (List.contains_iff_mem.1 (List.all_eq_true.1 all760 p hp))) sol
   omega
 end PaidRows74.Bootstrap
-
 
 namespace Lower74Assembly
 open Table124074 Lower74Cuts
@@ -7624,7 +7618,6 @@ set_option maxHeartbeats 0 in
 private theorem roundWords : bannedRound words = true := by decide +kernel
 
 end Lower74Assembly.StarterBank
-
 
 namespace Lower74Signed.BlockedSearch
 open Lower74Assembly
@@ -8173,12 +8166,22 @@ structure StagedTask where
   boundsCode : Nat
   guard : Nat
   sectors : List (List Nat)
+  width : Nat
 def readBounds : Nat → Nat → List (Nat × Nat)
   | 0, _ => []
   | n+1, w => (w % 1024,(w >>> 10) % 16) :: readBounds n (w >>> 14)
 def StagedTask.rows (d : StagedTask) := PackedSnapshot.projectionRow d.count d.projections
 def StagedTask.Q (d : StagedTask) := readBounds d.count d.boundsCode
-def StagedTask.plan (d : StagedTask) := routedPlan d.sectors
+def refineSector (width sector : Nat) : List (Nat × Nat) :=
+  if sector = 0 then (0,1) :: (List.range width).map (fun j => (gateStripe width j,0))
+  else if sector = 1 || width ≤ sector / 128 then [routedSector sector]
+  else (List.range (width / (sector / 128))).map fun j => (gateStripe width (sector % 128 + j * (sector / 128)),0)
+
+def StagedTask.plan (d : StagedTask) (t : Nat) :=
+  if d.width = 1 then (d.sectors.getD t []).map fun s => if s ≥ 32768 then (2 ^ (s - 32768),0) else routedSector s
+  else if t = 0 || d.width = 0 then routedPlan d.sectors t
+  else (d.sectors.getD t []).flatMap (refineSector d.width)
+
 def StagedTask.readyAt (layer : Tiered.Layer) (d : StagedTask) : Bool :=
   (d.Q == bounds d.rows) &&
   (ready d.gate d.support && pOk 0 d.Q && d.rows.all (transferOK PackedSnapshot.bank d.gate d.support)) &&
@@ -8195,118 +8198,51 @@ def StagedTask.proved (layer : Tiered.Layer) (known : Tiered.Known layer) (d : S
     have first := Bool.and_eq_true_iff.1 mid.1
     exact caseWithLayerModes layer d.gate d.support PackedSnapshot.bank d.rows d.Q (beq_iff_eq.1 first.1)
       d.guard d.plan known first.2 mid.2 whole.2 tests)
+def stageLabels (ds : List StagedTask) := ds.map fun d => (d.gate,d.support)
+
+theorem emptyStages : PaidRows74.Bans (stageLabels []) := by intro p h; simp [stageLabels] at h
+
+theorem stageStep (layer : Tiered.Layer) (known : Tiered.Known layer) {d : StagedTask} {tail : List StagedTask}
+    (setup : d.readyAt layer = true)
+    (tests : (modeJobs d.gate d.support d.plan).all (tierJob layer d.guard d.gate d.support d.Q) = true)
+    (rest : PaidRows74.Bans (stageLabels tail)) : PaidRows74.Bans (stageLabels (d :: tail)) := by
+  intro p hp
+  rcases List.mem_cons.1 hp with h | h
+  · subst p
+    exact (StagedTask.proved layer known d setup tests).verified
+  · exact rest p h
+
+def stageBatch (ds : List StagedTask) (ok : PaidRows74.Bans (stageLabels ds)) : PackedSnapshot.SignedGroup := ⟨stageLabels ds,ok⟩
 end Lower74Signed.GridCertificate.Packed
 
 namespace Lower74Signed.GridCertificate.Packed
 open Lower74Assembly
-abbrev useStage0 := StagedTask.proved Tiered.stage0 StarterBank.credited
-abbrev StageCase := PackedSnapshot.DocumentedCase
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged1082431S958 : StageCase :=
-  useStage0 ⟨1082431,958,24,0x16c4f8f80f0f41d40d072317a22c27308c1418fe28d74005052701a02c51,0x68b1a2674a1d2464b1d2264a972c5c9972a489dc293d350e344b5165728134ca00512b90a2424908932e,15,[[0], [1, 512, 513, 514, 1027, 1031], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 9 (apply addMode (by decide +kernel))
-    rfl)
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged1082431S990 : StageCase :=
-  useStage0 ⟨1082431,990,16,0x420650784c30c76044075f5020817c1417b02801,0x7889d098181e05748a0288092021693194c9105e449089d48a082801,14,[[0], [1, 512, 515, 1025, 1026, 2053, 2054, 2062, 4109, 8221, 8253], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 14 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged31775S1014 : StageCase :=
-  useStage0 ⟨31775,1014,24,0x354050383b53c120ac6913c570de363fc6b1a0933f8fd03c2506c1400c2c,0x7115c257819c467099a4561958666899467589cd6e4c996473e7192a459534574910f391124249811267,15,[[0], [1, 512, 513, 514, 515], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 8 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged31775S987 : StageCase :=
-  useStage0 ⟨31775,987,24,0xc0c018151782304c120a4bf03a322f8bd1f16f13a3121889124022201c,0x9811d4178159496c25b057905a455c3514b7818e6d399cf2e5d2530e491d32a434d78c5d164414e7134d,15,[[0], [1, 512, 513, 514, 515], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 8 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged31775S990 : StageCase :=
-  useStage0 ⟨31775,990,24,0x27c235c03e22a3521d1e0a4492b2348cc4e224023f0bf0396f3500307088,0x7c11b056a51b0c5671b145a71b185c357455d3171c5e612475e324415e5114b781930e91126044d3539c,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4329631S1014 : StageCase :=
-  useStage0 ⟨4329631,1014,24,0xe99865c48245963384098c565f8c765490650570fc6c988363182c00025,0x72458e16345ca262c58f0630dc9263898a363494f162c94e353c946776414d34d114b34e5126792410f3,15,[[0], [1, 512, 513, 515, 1026, 1030], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 9 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4329631S1022 : StageCase :=
-  useStage0 ⟨4329631,1022,16,0x198ba0659938c651e0a313044388073842000400,0x70a5d4170958927a01d097301ca07815d8072220217212441a006490,2,[[0], [1, 512, 513, 514, 515], [0]]⟩ (by decide +kernel) (by
-    iterate 7 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4329631S895 : StageCase :=
-  useStage0 ⟨4329631,895,16,0x5e4bb64cfb648c0644662e8191306501c0008001,0x61a58656915949618dc617905c297505c257815d0980864909106801,2,[[0], [1, 512, 513, 514, 515], [0]]⟩ (by decide +kernel) (by
-    iterate 7 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S1017 : StageCase :=
-  useStage0 ⟨4357252,1017,24,0x2b9ab14845698544585f1806a0bc2d118473159f010411347223c0019c1f,0x5d317184d25f804a7171c4671b846e212696e4178c5e517985c35328a011cd045b552d4d3649049b539c,15,[[0], [1, 512, 513, 514, 515], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 8 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S1019 : StageCase :=
-  useStage0 ⟨4357252,1019,16,0x5c5991301638c1111078034a3021a73882101000,0x743189278160447a020247601cc08031ca084110737222604a012490,6,[[0], [1, 512, 513, 514, 515], [0]]⟩ (by decide +kernel) (by
-    iterate 7 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S895 : StageCase :=
-  useStage0 ⟨4357252,895,24,0x3c050483e318e416c7101111a480e256910184f6b05a248690002b0f403,0x7491c256915b0c4e5131c68b194ca01142d4d25e0675112637815a2648b9a4c41cd866924186564b2604,7,[[0], [1, 512, 513, 514, 515], [0]]⟩ (by decide +kernel) (by
-    iterate 7 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged8659231S703 : StageCase :=
-  useStage0 ⟨8659231,703,24,0x2cc0509d5aa6e9a4151201835618aba64c922c100ca98004512d0334544a,0x7819c2570a62087831e2844ad0b37814cf348b578c458da26489dd094e7130da00532e7889c9168b2808,15,[[0], [1, 512, 514, 515, 1025, 1029], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 9 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged8659231S759 : StageCase :=
-  useStage0 ⟨8659231,759,24,0x324561882ba70911ac6c241250d96031c376bc0c3f857040fd004020942c,0x68998a3a10186561c58b1591d4d3538d47352cd66353c56276931d4145954677425345a00644143cd267,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged8659231S766 : StageCase :=
-  useStage0 ⟨8659231,766,24,0x2cd14622ad0d4381a04e448c2ab03e5ccbe4448b6bc0944c024544a32462,0x781986a35b560d33cd8633e7124742ccf4d6341b0c419ce6750b52276932508619a44168b2808689a840,15,[[0], [1, 512, 513, 514, 515], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 8 (apply addMode (by decide +kernel))
-    rfl)
 end Lower74Signed.GridCertificate.Packed
 
 namespace Lower74Assembly.StageLedger0
 open PaidRows74
 open Lower74Signed.GridCertificate Lower74Signed.GridCertificate.Packed
-def completed0 := PackedSnapshot.SignedGroup.existing [staged1082431S958, staged1082431S990, staged31775S1014, staged31775S987, staged31775S990, staged4329631S1014, staged4329631S1022, staged4329631S895, staged4357252S1017, staged4357252S1019, staged4357252S895, staged8659231S703]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+def completed0 := stageBatch [
+  ⟨5412005,1015,0,0,0x0,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨5412005,1021,0,0,0x0,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨5412005,1023,0,0,0x0,65535,[[0],[0]],0⟩] (by
+  iterate 3 (apply stageStep Tiered.stage0 StarterBank.credited (by decide +kernel) (by
+    repeat' apply addMode (by decide +kernel)
+    rfl))
+  exact emptyStages)
 def extra0 := completed0.support
 private lemma extra0Proved : Bans extra0 := completed0.verified
-def completed1 := PackedSnapshot.SignedGroup.existing [staged8659231S759, staged8659231S766]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+def completed1 := stageBatch [
+  ⟨8659231,766,24,0x2cd14622ad0d4381a04e448c2ab03e5ccbe4448b6bc0944c024544a32462,0x781986a35b560d33cd8633e7124742ccf4d6341b0c419ce6750b52276932508619a44168b2808689a840,15,[[0], [1, 512, 513, 514, 515], [0], [0]],0⟩] (by
+  iterate 1 (apply stageStep Tiered.stage0 StarterBank.credited (by decide +kernel) (by
+    repeat' apply addMode (by decide +kernel)
+    rfl))
+  exact emptyStages)
 def extra1 := completed1.support
 private lemma extra1Proved : Bans extra1 := completed1.verified
 def known := ((Lower74Signed.GridCertificate.PackedSnapshot.known ++ extra0) ++ extra1)
@@ -8323,63 +8259,59 @@ theorem known1 : Known stage1 := by
   exact Lower74Assembly.StageLedger0.proved p (List.contains_iff_mem.1 (List.all_eq_true.1 included p hp))
 end Lower74Assembly.Tiered
 
+namespace Lower74Assembly.StageLedger1
+open PaidRows74
+open Lower74Signed.GridCertificate Lower74Signed.GridCertificate.Packed
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+def completed0 := stageBatch [
+  ⟨16236015,446,16,0x84d51191691b6120d16803a1159c848420f00c83,0x7c21e8478a1f80785192c7889998781a22066522087a4192a9812a00,65535,[[0],[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0],[0]],0⟩,
+  ⟨16236015,447,16,0x858df1b6158500e1fc64019670d0840156800c83,0x6c29e24785198c7c21e067a41e287815994788a20870959989812a00,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0],[0]],0⟩,
+  ⟨16236015,509,16,0xf0ed360f8018131902f8784b1161d2100500c83,0x7831f407c11e487815e4178a1b907c218657e022408821c259812a00,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨16236015,511,16,0x2e03e0f043018343e00e04c640ec05210b600c83,0x558db0c78314e37815e227921e067905e287119c2588218639812a00,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩] (by
+  iterate 4 (apply stageStep Tiered.stage1 Tiered.known1 (by decide +kernel) (by
+    repeat' apply addMode (by decide +kernel)
+    rfl))
+  exact emptyStages)
+def known := Lower74Assembly.StageLedger0.known ++ completed0.support
+lemma proved : Bans known := appendBans Lower74Assembly.StageLedger0.proved completed0.verified
+end Lower74Assembly.StageLedger1
+
 namespace Lower74Assembly.Tiered
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 0 in
 theorem known2 : Known stage2 := by
   apply add2 known1 PaidRows74.Bootstrap.lower
-  have included : (familyCases 16236015).all Lower74Assembly.StageLedger0.known.contains = true := MaskCoverage.startersChecked Lower74Assembly.StageLedger0.known [16236015] MinimalCanonical.seedRows (by decide +kernel)
+  have included : (familyCases 16236015).all Lower74Assembly.StageLedger1.known.contains = true := MaskCoverage.startersChecked Lower74Assembly.StageLedger1.known [16236015] MinimalCanonical.seedRows (by decide +kernel)
   intro p hp
-  exact Lower74Assembly.StageLedger0.proved p (List.contains_iff_mem.1 (List.all_eq_true.1 included p hp))
+  exact Lower74Assembly.StageLedger1.proved p (List.contains_iff_mem.1 (List.all_eq_true.1 included p hp))
 end Lower74Assembly.Tiered
 
 namespace Lower74Signed.GridCertificate.Packed
 open Lower74Assembly
-abbrev useStage2 := StagedTask.proved Tiered.stage2 Tiered.known2
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged1083361S1021 : StageCase :=
-  useStage2 ⟨1083361,1021,16,0x914a14250830d7f01ca21d8110789e0989d1400a,0x7189a456531e227489a4c808594980a20248181e05a009d09908a820,7,[[0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 3 (apply addMode (by decide +kernel))
-    rfl)
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged1083361S479 : StageCase :=
-  useStage2 ⟨1083361,479,16,0x90e424ed78288c3428bc90453424300289d14026,0x7429c4370a9c236525d22624dc468029c136532042a081d09908a802,15,[[0], [1, 512, 513, 514, 515], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 8 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged1083361S983 : StageCase :=
-  useStage2 ⟨1083361,983,16,0x5f90b2f0c3120a136d170504027c300289e14026,0x6349e067119d227289a4570c9c439091c927c12042a081e05908a802,15,[[0], [1, 512, 513, 514, 515], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 8 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged1083361S989 : StageCase :=
-  useStage2 ⟨1083361,989,16,0x441e0c0079117f424a12893927c502789d02826,0x8092060810a0216c31a4c6531a456525f087c124227815d09a082802,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged8659231S255 : StageCase :=
-  useStage2 ⟨8659231,255,32,0x154d605559005ae0ac971dd770e2962bc96450422c4b2628702e059261755c84344d01128024007d,0x71858536525923a005c626195833630d82b618d84b54b586961a98a3559552b552d4d3558d4b351cd46b45b94e3619916da02244145ad0f3,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
 end Lower74Signed.GridCertificate.Packed
 
 namespace Lower74Assembly.StageLedger2
 open PaidRows74
 open Lower74Signed.GridCertificate Lower74Signed.GridCertificate.Packed
-def completed0 := PackedSnapshot.SignedGroup.existing [staged1083361S1021, staged1083361S479, staged1083361S983, staged1083361S989, staged8659231S255]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+def completed0 := stageBatch [
+  ⟨1083361,1021,16,0x914a14250830d7f01ca21d8110789e0989d1400a,0x7189a456531e227489a4c808594980a20248181e05a009d09908a820,7,[[0], [0], [0]],0⟩,
+  ⟨1083361,479,16,0x90e424ed78288c3428bc90453424300289d14026,0x7429c4370a9c236525d22624dc468029c136532042a081d09908a802,15,[[0], [1, 512, 513, 514, 515], [0], [0]],0⟩,
+  ⟨1083361,983,16,0x5f90b2f0c3120a136d170504027c300289e14026,0x6349e067119d227289a4570c9c439091c927c12042a081e05908a802,15,[[0], [1, 512, 513, 514, 515], [0], [0]],0⟩,
+  ⟨1083361,989,16,0x441e0c0079117f424a12893927c502789d02826,0x8092060810a0216c31a4c6531a456525f087c124227815d09a082802,15,[[0], [0], [0], [0]],8⟩,
+  ⟨8659231,255,32,0x154d605559005ae0ac971dd770e2962bc96450422c4b2628702e059261755c84344d01128024007d,0x71858536525923a005c626195833630d82b618d84b54b586961a98a3559552b552d4d3558d4b351cd46b45b94e3619916da02244145ad0f3,15,[[0], [0], [0], [0]],0⟩,
+  ⟨1083361,991,16,0x2880e074a12805d0ed397649f0c09e0289d02c26,0x6525e067489a457429c627119f087129f048109e05a081d09908a802,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩] (by
+  iterate 6 (apply stageStep Tiered.stage2 Tiered.known2 (by decide +kernel) (by
+    repeat' apply addMode (by decide +kernel)
+    rfl))
+  exact emptyStages)
 def extra0 := completed0.support
 private lemma extra0Proved : Bans extra0 := completed0.verified
-def known := (Lower74Assembly.StageLedger0.known ++ extra0)
-lemma proved : Bans known := (appendBans Lower74Assembly.StageLedger0.proved extra0Proved)
+def known := (Lower74Assembly.StageLedger1.known ++ extra0)
+lemma proved : Bans known := (appendBans Lower74Assembly.StageLedger1.proved extra0Proved)
 end Lower74Assembly.StageLedger2
 
 namespace Lower74Assembly.Tiered
@@ -8394,40 +8326,29 @@ end Lower74Assembly.Tiered
 
 namespace Lower74Signed.GridCertificate.Packed
 open Lower74Assembly
-abbrev useStage3 := StagedTask.proved Tiered.stage3 Tiered.known3
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged1082431S1014 : StageCase :=
-  useStage3 ⟨1082431,1014,16,0x300192144836c1e01d08900738fc20004141400a,0x7185c257491ca270ca0608085e228481cb07512441a006424908a820,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged1082431S510 : StageCase :=
-  useStage3 ⟨1082431,510,32,0x3d05d0e1031c1770f4961082b5d869408b22bcb825d758e498165745cd01008ff10cb102d005c87d,0x6495c62618d92a534d82b64b1869628d86561a9866653152b54b556360cd46b559947352cd34c419d16d9105326538d565908916b45b90f3,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged1082431S511 : StageCase :=
-  useStage3 ⟨1082431,511,16,0x8f63c2ed045e63b8e8c05e066064070805002801,0x60ad92361958a361a58336495c61708dc2970960219106422a082801,7,[[0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 3 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged31775S985 : StageCase :=
-  useStage3 ⟨31775,985,24,0x21c0c8c001200100181307c15048232905e09029294861384d19c028bc1c,0x5a71d41493680159a5d097815e414e719496915b056d05b095d1570d5d250d3491d16d49b64414e6134d,31,[[0], [1, 512, 513, 514, 515], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 9 (apply addMode (by decide +kernel))
-    rfl)
 end Lower74Signed.GridCertificate.Packed
 
 namespace Lower74Assembly.StageLedger3
 open PaidRows74
 open Lower74Signed.GridCertificate Lower74Signed.GridCertificate.Packed
-def completed0 := PackedSnapshot.SignedGroup.existing [staged1082431S1014, staged1082431S510, staged1082431S511, staged31775S985]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+def completed0 := stageBatch [
+  ⟨1082431,1014,16,0x300192144836c1e01d08900738fc20004141400a,0x7185c257491ca270ca0608085e228481cb07512441a006424908a820,15,[[0], [0], [0], [0]],8⟩,
+  ⟨1082431,510,32,0x3d05d0e1031c1770f4961082b5d869408b22bcb825d758e498165745cd01008ff10cb102d005c87d,0x6495c62618d92a534d82b64b1869628d86561a9866653152b54b556360cd46b559947352cd34c419d16d9105326538d565908916b45b90f3,15,[[0], [0], [0], [0]],0⟩,
+  ⟨1082431,511,16,0x8f63c2ed045e63b8e8c05e066064070805002801,0x60ad92361958a361a58336495c61708dc2970960219106422a082801,7,[[0], [0], [0]],0⟩,
+  ⟨31775,985,24,0x21c0c8c001200100181307c15048232905e09029294861384d19c028bc1c,0x5a71d41493680159a5d097815e414e719496915b056d05b095d1570d5d250d3491d16d49b64414e6134d,31,[[0], [1, 512, 513, 514, 515], [0], [0], [0]],0⟩,
+  ⟨1082431,958,24,0x16c4f8f80f0f41d40d072317a22c27308c1418fe28d74005052701a02c51,0x68b1a2674a1d2464b1d2264a972c5c9972a489dc293d350e344b5165728134ca00512b90a2424908932e,15,[[0], [1, 512, 513, 514, 1027, 1031], [0], [0]],0⟩,
+  ⟨1082431,990,16,0x420650784c30c76044075f5020817c1417b02801,0x7889d098181e05748a0288092021693194c9105e449089d48a082801,14,[[0], [1, 512, 515, 1025, 1026, 2053, 2054, 2062, 4109, 8221, 8253], [0], [0]],0⟩,
+  ⟨1082431,950,16,0x760df03c7375c9c1d47426cde758dd0500b028dc,0x70c9e247491cb084824288246481789a023888a4219092422a082c01,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0],[0]],0⟩,
+  ⟨1082431,959,0,0,0x0,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[1,1024,1025,1026,1027,1028,1029,1030,1031]],0⟩,
+  ⟨1082431,1015,0,0,0x0,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨1082431,1023,0,0,0x0,65535,[[0],[0]],0⟩] (by
+  iterate 10 (apply stageStep Tiered.stage3 Tiered.known3 (by decide +kernel) (by
+    repeat' apply addMode (by decide +kernel)
+    rfl))
+  exact emptyStages)
 def extra0 := completed0.support
 private lemma extra0Proved : Bans extra0 := completed0.verified
 def known := (Lower74Assembly.StageLedger2.known ++ extra0)
@@ -8446,54 +8367,42 @@ end Lower74Assembly.Tiered
 
 namespace Lower74Signed.GridCertificate.Packed
 open Lower74Assembly
-abbrev useStage4 := StagedTask.proved Tiered.stage4 Tiered.known4
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged1113121S955 : StageCase :=
-  useStage4 ⟨1113121,955,24,0x37d030d03d16c4f03c1d029075e88c4318761906015854143202c1a1449c,0x789192a788992c68b1a267491d22a08172c5ca9726559134948b512d7094d6b44ad39c908a4244cba428,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged31775S1020 : StageCase :=
-  useStage4 ⟨31775,1020,16,0x216385c637064080591f0a80d045200800108404,0x7491e44743179870961048111b90818600c8091b8891068019812804,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged31775S505 : StageCase :=
-  useStage4 ⟨31775,505,16,0x2ecfb198192e8658a4ca54cf33c8ef3b82000628,0x619594970a5c257505d097126009909210c94120619086441a006c04,31,[[0], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 5 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged31775S510 : StageCase :=
-  useStage4 ⟨31775,510,16,0x2ee2a214bc064930580d0201148c210800108804,0x6195d447491c46709592a811200c841202461aa60491068018432804,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged31775S950 : StageCase :=
-  useStage4 ⟨31775,950,16,0xa14e37a2b06cdd1d47426ca63a4e808414010dc,0x7252005808d9b091124218246481789a304881a5049812424a012c01,31,[[0], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 5 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged31775S955 : StageCase :=
-  useStage4 ⟨31775,955,16,0x20191984c1949401e2e8b41a0cc210822c01001,0x8411c2570a5e0574260058085a9880264247246604910592aa012801,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
 end Lower74Signed.GridCertificate.Packed
 
 namespace Lower74Assembly.StageLedger4
 open PaidRows74
 open Lower74Signed.GridCertificate Lower74Signed.GridCertificate.Packed
-def completed0 := PackedSnapshot.SignedGroup.existing [staged1113121S955, staged31775S1020, staged31775S505, staged31775S510, staged31775S950, staged31775S955]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+def completed0 := stageBatch [
+  ⟨1113121,955,24,0x37d030d03d16c4f03c1d029075e88c4318761906015854143202c1a1449c,0x789192a788992c68b1a267491d22a08172c5ca9726559134948b512d7094d6b44ad39c908a4244cba428,15,[[0], [0], [0], [0]],8⟩,
+  ⟨31775,1020,16,0x216385c637064080591f0a80d045200800108404,0x7491e44743179870961048111b90818600c8091b8891068019812804,15,[[0], [0], [0], [0]],0⟩,
+  ⟨31775,505,16,0x2ecfb198192e8658a4ca54cf33c8ef3b82000628,0x619594970a5c257505d097126009909210c94120619086441a006c04,31,[[0], [0], [0], [0], [0]],0⟩,
+  ⟨31775,510,16,0x2ee2a214bc064930580d0201148c210800108804,0x6195d447491c46709592a811200c841202461aa60491068018432804,15,[[0], [0], [0], [0]],0⟩,
+  ⟨31775,950,16,0xa14e37a2b06cdd1d47426ca63a4e808414010dc,0x7252005808d9b091124218246481789a304881a5049812424a012c01,31,[[0], [0], [0], [0], [0]],0⟩,
+  ⟨31775,955,16,0x20191984c1949401e2e8b41a0cc210822c01001,0x8411c2570a5e0574260058085a9880264247246604910592aa012801,15,[[0], [0], [0], [0]],8⟩,
+  ⟨31775,1014,24,0x354050383b53c120ac6913c570de363fc6b1a0933f8fd03c2506c1400c2c,0x7115c257819c467099a4561958666899467589cd6e4c996473e7192a459534574910f391124249811267,15,[[0], [1, 512, 513, 514, 515], [0], [0]],0⟩,
+  ⟨31775,987,24,0xc0c018151782304c120a4bf03a322f8bd1f16f13a3121889124022201c,0x9811d4178159496c25b057905a455c3514b7818e6d399cf2e5d2530e491d32a434d78c5d164414e7134d,15,[[0], [1, 512, 513, 514, 515], [0], [0]],0⟩,
+  ⟨31775,990,24,0x27c235c03e22a3521d1e0a4492b2348cc4e224023f0bf0396f3500307088,0x7c11b056a51b0c5671b145a71b185c357455d3171c5e612475e324415e5114b781930e91126044d3539c,15,[[0], [0], [0], [0]],0⟩,
+  ⟨31775,507,16,0x15427334106d4050e40c330ca14c070880400801,0x7185c29710dd097125c25624dd41708e009704e02184328049106801,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨31775,511,0,0,0x0,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨31775,958,16,0x3ccf160180146d03808034940a0930040306804,0x7491c2c7a11d0c7095e14781a1048032005725192aa0066049092804,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨31775,959,0,0,0x0,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨31775,979,16,0x1b9b64751c06d1b00d1a4640434cd2344d000801,0x7305c518c1210191120039811c9194128047916241810e2059106801,65535,[[0],[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0],[0]],0⟩,
+  ⟨31775,988,16,0x61bb25406481ba1bc0847c0d0091e0040335004,0x7431e147511e056e21c4c72521046e4200c9105b18a0066049112804,65535,[[0],[0],[0],[0],[0]],0⟩,
+  ⟨31775,989,16,0x40080a80d1bc1c090120a423018d400c0201001,0x7426104818600c725134d5d15a455c35b0578164449812441a012801,65535,[[0],[0],[0],[0]],0⟩,
+  ⟨31775,991,0,0,0x0,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨31775,1015,16,0xe82c1ac570482b0dcd50180506c030081401001,0x7245267591d4676915865589dc457815c2591126049106424a012801,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨31775,1017,16,0x489bc05521014130180c09c07040030102a00801,0x68a59256525b097095e417815d4170a60217426604a0120619106801,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0],[0]],0⟩,
+  ⟨31775,1019,16,0x25812054380141315406030270400700c0400801,0x61a5a4565258637095e417185e057505c29742602198128049106801,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨31775,1021,0,0,0x0,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨31775,1022,16,0x3c3b0141803806058930440d0200248c0100c04,0x7491c467095d0c7819e05811192a809200c841244161aa8019812804,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨31775,1023,0,0,0x0,65535,[[0],[0]],0⟩] (by
+  iterate 23 (apply stageStep Tiered.stage4 Tiered.known4 (by decide +kernel) (by
+    repeat' apply addMode (by decide +kernel)
+    rfl))
+  exact emptyStages)
 def extra0 := completed0.support
 private lemma extra0Proved : Bans extra0 := completed0.verified
 def known := (Lower74Assembly.StageLedger3.known ++ extra0)
@@ -8512,40 +8421,26 @@ end Lower74Assembly.Tiered
 
 namespace Lower74Signed.GridCertificate.Packed
 open Lower74Assembly
-abbrev useStage5 := StagedTask.proved Tiered.stage5 Tiered.known5
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged1113121S730 : StageCase :=
-  useStage5 ⟨1113121,730,32,0x6125560c5a6080b606545d85b1a65313e52602519424f3824e9364c92c8192a493124818e4791882,0x58b529c43c9a4c434e4224e61cb061a9a2c619a20c689964a593a06259aac04712504b909116e4cb9267b08139c43cde4849b5c4a725126e,63,[[0], [0], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 6 (apply addMode (by decide +kernel))
-    rfl)
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged1113121S987 : StageCase :=
-  useStage5 ⟨1113121,987,24,0x2587195d0c028be62588074341a4351a13c380e461c046040b958036093a,0x61a594c5925564a080e675438d6d7489e226198cf33e71d48712531c4d268044e62422452e604434d949,15,[[0], [1, 512, 513, 514, 515], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 8 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4329631S863 : StageCase :=
-  useStage5 ⟨4329631,863,24,0x4341021c8a2381308c121780c054290d6602fc861f0492244e000880081c,0x5d11d095a7159c4c71e416c15a456c25d41652570d33cd661452d0d35d257455e31247924139c910534d,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4329631S894 : StageCase :=
-  useStage5 ⟨4329631,894,16,0x64cfb6488d3004c2e86664465064072382000001,0x6915949618d34c7185e057505c297905d0970960214c724419242801,6,[[0], [1, 512, 513, 514, 515], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 8 (apply addMode (by decide +kernel))
-    rfl)
 end Lower74Signed.GridCertificate.Packed
 
 namespace Lower74Assembly.StageLedger5
 open PaidRows74
 open Lower74Signed.GridCertificate Lower74Signed.GridCertificate.Packed
-def completed0 := PackedSnapshot.SignedGroup.existing [staged1113121S730, staged1113121S987, staged4329631S863, staged4329631S894]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+def completed0 := stageBatch [
+  ⟨1113121,730,32,0x6125560c5a6080b606545d85b1a65313e52602519424f3824e9364c92c8192a493124818e4791882,0x58b529c43c9a4c434e4224e61cb061a9a2c619a20c689964a593a06259aac04712504b909116e4cb9267b08139c43cde4849b5c4a725126e,63,[[0], [0], [0], [0], [0], [0]],0⟩,
+  ⟨1113121,987,24,0x2587195d0c028be62588074341a4351a13c380e461c046040b958036093a,0x61a594c5925564a080e675438d6d7489e226198cf33e71d48712531c4d268044e62422452e604434d949,15,[[0], [1, 512, 513, 514, 515], [0], [0]],16⟩,
+  ⟨4329631,863,24,0x4341021c8a2381308c121780c054290d6602fc861f0492244e000880081c,0x5d11d095a7159c4c71e416c15a456c25d41652570d33cd661452d0d35d257455e31247924139c910534d,15,[[0], [0], [0], [0]],0⟩,
+  ⟨1113121,507,16,0x4ec0503c5d3313a074760441e01c223800402c0a,0x70a9c257491c62708d949748a0288092060808610c7126804908a820,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨1113121,511,0,0,0x0,65535,[[0],[0],[0]],0⟩,
+  ⟨1113121,991,16,0xf0180ec050381176806020160340b4f00a00c04,0x7831d0c7119c25781a0246525e058412044803242275228209812804,65535,[[0],[1,1024,1025,1026,1027,1028,1029,1030,1031],[0]],0⟩,
+  ⟨1113121,1023,0,0,0x0,65535,[[0],[0]],0⟩] (by
+  iterate 7 (apply stageStep Tiered.stage5 Tiered.known5 (by decide +kernel) (by
+    repeat' apply addMode (by decide +kernel)
+    rfl))
+  exact emptyStages)
 def extra0 := completed0.support
 private lemma extra0Proved : Bans extra0 := completed0.verified
 def known := (Lower74Assembly.StageLedger4.known ++ extra0)
@@ -8564,26 +8459,29 @@ end Lower74Assembly.Tiered
 
 namespace Lower74Signed.GridCertificate.Packed
 open Lower74Assembly
-abbrev useStage6 := StagedTask.proved Tiered.stage6 Tiered.known6
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged8659231S694 : StageCase :=
-  useStage6 ⟨8659231,694,32,0x240c76b851076976a8741e4dd6a11824513158a63a88c378372ccb441832370251ec2c454361d4c9,0x538d4f1718932e748a5106c1a48166524216c51a2362c5866628e3048641726808d6277819e2244b539cb0050f35e5126768b14b38245a26,6,[[0], [1, 512, 513, 514, 515], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 10 (apply addMode (by decide +kernel))
-    rfl)
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged8659231S763 : StageCase :=
-  useStage6 ⟨8659231,763,24,0x18aabaaaa9452a8a9c385aea6a96a4a8ea25a868a86a0a7c4a2d002a7a9d,0xa1018d161c592361a98c3650d86353c554b54ad4b3538d46b558cf9c534d4734d26808788a44143cd16b,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
 end Lower74Signed.GridCertificate.Packed
 
 namespace Lower74Assembly.StageLedger6
 open PaidRows74
 open Lower74Signed.GridCertificate Lower74Signed.GridCertificate.Packed
-def completed0 := PackedSnapshot.SignedGroup.existing [staged8659231S694, staged8659231S763]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+def completed0 := stageBatch [
+  ⟨8659231,694,32,0x240c76b851076976a8741e4dd6a11824513158a63a88c378372ccb441832370251ec2c454361d4c9,0x538d4f1718932e748a5106c1a48166524216c51a2362c5866628e3048641726808d6277819e2244b539cb0050f35e5126768b14b38245a26,6,[[0], [1, 512, 513, 514, 515], [0], [0], [0], [0]],8⟩,
+  ⟨8659231,763,24,0x18aabaaaa9452a8a9c385aea6a96a4a8ea25a868a86a0a7c4a2d002a7a9d,0xa1018d161c592361a98c3650d86353c554b54ad4b3538d46b558cf9c534d4734d26808788a44143cd16b,15,[[0], [0], [0], [0]],0⟩,
+  ⟨8659231,703,24,0x2cc0509d5aa6e9a4151201835618aba64c922c100ca98004512d0334544a,0x7819c2570a62087831e2844ad0b37814cf348b578c458da26489dd094e7130da00532e7889c9168b2808,15,[[0], [1, 512, 514, 515, 1025, 1029], [0], [0]],0⟩,
+  ⟨8659231,759,24,0x324561882ba70911ac6c241250d96031c376bc0c3f857040fd004020942c,0x68998a3a10186561c58b1591d4d3538d47352cd66353c56276931d4145954677425345a00644143cd267,15,[[0], [0], [0], [0]],0⟩,
+  ⟨8659231,509,16,0x2c0af054f4030103ccef024023c8ee05c6212801,0x559552d65259257505d09843206194224419412421a402840a022801,65535,[[0],[0],[0],[0]],0⟩,
+  ⟨8659231,511,16,0x2c8152c5fd7f0103d00c564220240205c6212801,0x54ad949559590b650dd096495d41648e10c9422441a402840a022801,65535,[[0],[0],[0]],0⟩,
+  ⟨8659231,767,16,0x18b48055a05a007fc07025fe2cc170086212801,0x7815e228182208811200c810a0219422028781a9009106840a022801,65535,[[0],[0],[0]],0⟩,
+  ⟨8659231,959,0,0,0x0,65535,[[0],[0],[0]],0⟩,
+  ⟨8659231,991,0,0,0x0,65535,[[0],[0],[0]],0⟩,
+  ⟨8659231,1023,0,0,0x0,65535,[[0],[0]],0⟩] (by
+  iterate 10 (apply stageStep Tiered.stage6 Tiered.known6 (by decide +kernel) (by
+    repeat' apply addMode (by decide +kernel)
+    rfl))
+  exact emptyStages)
 def extra0 := completed0.support
 private lemma extra0Proved : Bans extra0 := completed0.verified
 def known := (Lower74Assembly.StageLedger5.known ++ extra0)
@@ -8602,47 +8500,38 @@ end Lower74Assembly.Tiered
 
 namespace Lower74Signed.GridCertificate.Packed
 open Lower74Assembly
-abbrev useStage7 := StagedTask.proved Tiered.stage7 Tiered.known7
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4329631S510 : StageCase :=
-  useStage7 ⟨4329631,510,24,0x62a5b2be5a964b82c89896031108770e4591c0b110c8d0082e405000007d,0x552d4e254b5598664156354ad47343ca088628d8c3624d4b3534d565538d34c9105c9845b516b92410f3,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4329631S860 : StageCase :=
-  useStage7 ⟨4329631,860,32,0x19c1208c5e43c5f1818e1358d0558c43846974470910d21c8a2958b0b42907c1c9708e0084e51c8d,0x49b5a456c15b096661b846e21a8c45b589c652571466317945c617985d157445a7159c5d257485e3170d4e7134d734131c9105247a24134c,63,[[0], [1, 512, 513, 515, 1026, 2054, 2062], [1, 512, 513, 515, 1026, 2054, 2062], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 18 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4329631S862 : StageCase :=
-  useStage7 ⟨4329631,862,32,0x3985e0550f08d90438292298b4358f2388d97d8513a5e394be304492fc35224fc2187c008002201c,0x7641b0965259986c15994663170d56717485d117984c7134c3664d6b491cd9a7248e67438d745452ccf35e31794434d74991064904e7134d,6,[[0], [1, 512, 513, 514, 515], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 9 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4329631S892 : StageCase :=
-  useStage7 ⟨4329631,892,24,0x5200217c12200991c8473158c2c02d090462388d0044d104670008f0a81f,0x6c164416e11a4559a562d54b57985c35714559578c5d157944c7134ca00516d734126d924134d818539c,31,[[0], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 5 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4329631S990 : StageCase :=
-  useStage7 ⟨4329631,990,24,0x1bd4b399906354943d0e9854c2298e5c087224fc070e563c860094a00088,0x7251c9876419946271d88666198c6a61e905671a8c6a5169c5e317944d35c925e610d39105e84924139c,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
 end Lower74Signed.GridCertificate.Packed
 
 namespace Lower74Assembly.StageLedger7
 open PaidRows74
 open Lower74Signed.GridCertificate Lower74Signed.GridCertificate.Packed
-def completed0 := PackedSnapshot.SignedGroup.existing [staged4329631S510, staged4329631S860, staged4329631S862, staged4329631S892, staged4329631S990]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+def completed0 := stageBatch [
+  ⟨4329631,510,24,0x62a5b2be5a964b82c89896031108770e4591c0b110c8d0082e405000007d,0x552d4e254b5598664156354ad47343ca088628d8c3624d4b3534d565538d34c9105c9845b516b92410f3,15,[[0], [0], [0], [0]],0⟩,
+  ⟨4329631,860,32,0x19c1208c5e43c5f1818e1358d0558c43846974470910d21c8a2958b0b42907c1c9708e0084e51c8d,0x49b5a456c15b096661b846e21a8c45b589c652571466317945c617985d157445a7159c5d257485e3170d4e7134d734131c9105247a24134c,63,[[0], [1, 512, 513, 515, 1026, 2054, 2062], [1, 512, 513, 515, 1026, 2054, 2062], [0], [0], [0]],0⟩,
+  ⟨4329631,862,32,0x3985e0550f08d90438292298b4358f2388d97d8513a5e394be304492fc35224fc2187c008002201c,0x7641b0965259986c15994663170d56717485d117984c7134c3664d6b491cd9a7248e67438d745452ccf35e31794434d74991064904e7134d,6,[[0], [1, 512, 513, 514, 515], [0], [0], [0]],0⟩,
+  ⟨4329631,892,24,0x5200217c12200991c8473158c2c02d090462388d0044d104670008f0a81f,0x6c164416e11a4559a562d54b57985c35714559578c5d157944c7134ca00516d734126d924134d818539c,31,[[0], [0], [0], [0], [0]],8⟩,
+  ⟨4329631,990,24,0x1bd4b399906354943d0e9854c2298e5c087224fc070e563c860094a00088,0x7251c9876419946271d88666198c6a61e905671a8c6a5169c5e317944d35c925e610d39105e84924139c,15,[[0], [0], [0], [0]],0⟩,
+  ⟨4329631,1014,24,0xe99865c48245963384098c565f8c765490650570fc6c988363182c00025,0x72458e16345ca262c58f0630dc9263898a363494f162c94e353c946776414d34d114b34e5126792410f3,15,[[0], [1, 512, 513, 515, 1026, 1030], [0], [0]],0⟩,
+  ⟨4329631,1022,16,0x198ba0659938c651e0a313044388073842000400,0x70a5d4170958927a01d097301ca07815d8072220217212441a006490,2,[[0], [1, 512, 513, 514, 515], [0]],0⟩,
+  ⟨4329631,894,16,0x64cfb6488d3004c2e86664465064072382000001,0x6915949618d34c7185e057505c297905d0970960214c724419242801,6,[[0], [1, 512, 513, 514, 515], [0], [0]],0⟩,
+  ⟨4329631,895,16,0x5e4bb64cfb648c0644662e8191306501c0008001,0x61a58656915949618dc617905c297505c257815d0980864909106801,2,[[0], [1, 512, 513, 514, 515], [0]],0⟩,
+  ⟨4329631,511,0,0,0x0,65535,[[0],[0],[0]],0⟩,
+  ⟨4329631,855,16,0x8c0c468d546d1c791e3788d3348d13400278401,0x6c15d417245c45800e101824a1909209e4589060438816441a242801,65535,[[0],[0],[0],[0],[0]],0⟩,
+  ⟨4329631,861,16,0x294240a4a4048151782304c0c0a8060400251c01,0x5d257455c35b4169159496c25b057905d418185e057426441a242801,65535,[[0],[0],[0],[0],[0]],0⟩,
+  ⟨4329631,893,16,0x488150ad215201309c0c01407018100002a00801,0x68a59496195b096c15e4170a5d4170960217815d0992420619106801,65535,[[0],[0],[0],[0]],0⟩,
+  ⟨4329631,959,0,0,0x0,65535,[[0],[0],[0]],0⟩,
+  ⟨4329631,991,16,0x4815530e652c131bc0c52810394065240200001,0x69159497a41d907261e417251d417a11d097249e0576224419242801,65535,[[0],[0],[0]],0⟩,
+  ⟨4329631,1015,0,0,0x0,65535,[[0],[0],[0]],0⟩,
+  ⟨4329631,1020,16,0x140707c471182d0bc601045f39c2a1140200400,0x70960214e717985e5178c6e41b887341b8483020617e02441a006490,65535,[[0],[0],[0],[0]],0⟩,
+  ⟨4329631,1021,0,0,0x0,65535,[[0],[0],[0]],0⟩,
+  ⟨4329631,1023,0,0,0x0,65535,[[0],[0]],0⟩] (by
+  iterate 19 (apply stageStep Tiered.stage7 Tiered.known7 (by decide +kernel) (by
+    repeat' apply addMode (by decide +kernel)
+    rfl))
+  exact emptyStages)
 def extra0 := completed0.support
 private lemma extra0Proved : Bans extra0 := completed0.verified
 def known := (Lower74Assembly.StageLedger6.known ++ extra0)
@@ -8661,127 +8550,53 @@ end Lower74Assembly.Tiered
 
 namespace Lower74Signed.GridCertificate.Packed
 open Lower74Assembly
-abbrev useStage8 := StagedTask.proved Tiered.stage8 Tiered.known8
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S1011 : StageCase :=
-  useStage8 ⟨4357252,1011,24,0x658ce65c56660916509031e95a501b1a0bd00c3f3186ca4c360102c00025,0x63c18c363458a363858b153c94e353c534162524443e70f2e9811d904e514d34c894b3a01126792410f3,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S507 : StageCase :=
-  useStage8 ⟨4357252,507,16,0x440d0202199e66996644282e669040883101000,0x809200c841260443cd4d352cd4e3624dc98630d8a38432088a012490,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S511 : StageCase :=
-  useStage8 ⟨4357252,511,16,0x2150a2f0190359a0b80804431058214102200004,0x74918937119c2580318c3726210480920888112604628e10c9242804,7,[[0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 3 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S633 : StageCase :=
-  useStage8 ⟨4357252,633,24,0x14a6911c5b00da00485a6106367d9e20881674bd3126807c8f6700066c6a,0x4d25e445e61a2c98116296915a4c58b526d4ca1cd049b9267b010f2e43ce4444e7134d88324907251269,63,[[0], [0], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 6 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S635 : StageCase :=
-  useStage8 ⟨4357252,635,16,0x9c5a2682700366f0466e9b66c05a6b684210026a,0x630e08458a600680318938092014592a00581118a388326049242c04,30,[[0], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 5 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S761 : StageCase :=
-  useStage8 ⟨4357252,761,24,0x18272699a50bda40b46a68c4611cbd66d9d1484d2081f678c83119c18c00,0x6e220c04a714d36e414b35e3126943c57945e60f2e7252c044d2516d49b939c734132a43ce20c49b6490,31,[[0], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 5 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S763 : StageCase :=
-  useStage8 ⟨4357252,763,24,0x9e98060da39e5a79e2779da75691a500c63688829d0819cc52321a1000c4,0x628564e43c90f1538907353858a3624d8c352cd4d3981126d821126e7251267538d3494caa20c92410f3,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S819 : StageCase :=
-  useStage8 ⟨4357252,819,32,0x24a7c241aa050746a47a0a0e8159a8244e9654320dcaa1e48c440ea0da7b0942c298511d47b26d4d,0x41cde84538db069092481498d59c7252504628db1462c620662c939c589da9466517265c8a19052cd43343cd2678c1132e8245794789a890,6,[[0], [0], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 6 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S826 : StageCase :=
-  useStage8 ⟨4357252,826,24,0xa20a90f687a1a8544284a0e82a06809fe7e3b07a1456e9f41a29d5032032,0x647189c64b170a5c397265c8978c5e517185e6171c5cb17285a7159c4cb9cb049ba4247c228904ca939c,63,[[0], [0], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 6 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S827 : StageCase :=
-  useStage8 ⟨4357252,827,16,0x1850b1fc192b408035101f8940cc21068a700004,0x7641e067a41c2572621048031722762200572466049091f089242804,30,[[0], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 5 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S883 : StageCase :=
-  useStage8 ⟨4357252,883,16,0x643f42c5c130851006e020480e82106c1400004,0x7095d907819cd07815d247249cc18411ca2724660491124249242804,30,[[0], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 5 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S887 : StageCase :=
-  useStage8 ⟨4357252,887,24,0xec0e0ac041a44f048570dc6b30a8a44689318953fcfd094140001b0b003,0x7119e0661968046199a266915467589d6473d3532a50b544e4e51d444c9934543ce4249242444499e604,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S889 : StageCase :=
-  useStage8 ⟨4357252,889,32,0x168710bc602c0241c82d118ae6ac5411c6a14a8d0d68ca2c04314996248b1349200c4123c0019c1f,0x693194c6e41b88559574554b578c5e5174c5c6171c5e612694d24e6e33cd8914cb28045c3562d543922745b50739811cd04d3649049b539c,6,[[0], [0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 5 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S891 : StageCase :=
-  useStage8 ⟨4357252,891,24,0x13c3b3040f308046a43543005a3c956b0680188ba383d148030006a32092,0x6899c46438dd243d36804498ccf35591c255435d4448b8f9c781522749a992c4d2660492412694ca9073,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S893 : StageCase :=
-  useStage8 ⟨4357252,893,24,0x17cf02c03e1c45a1c8242642d4e0ae11854a4004314920008f00c4d19c1f,0x6e11b445595b0c6531a4c54b574558b578c6c5174c5e5171c41ba8045c35073924134d981116d49b539c,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
-
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 0 in
-def staged4357252S955 : StageCase :=
-  useStage8 ⟨4357252,955,24,0x3d8a93acaa6b47a2acf73b07b305070cc5118435160521a81a4488c00032,0x666189c6a31a946a6159c5e317985a71794438d72c724532e7640cf37a1134949a642442cd726924139c,15,[[0], [0], [0], [0]]⟩ (by decide +kernel) (by
-    iterate 4 (apply addMode (by decide +kernel))
-    rfl)
 end Lower74Signed.GridCertificate.Packed
 
 namespace Lower74Assembly.StageLedger8
 open PaidRows74
 open Lower74Signed.GridCertificate Lower74Signed.GridCertificate.Packed
-def completed0 := PackedSnapshot.SignedGroup.existing [staged4357252S1011, staged4357252S507, staged4357252S511, staged4357252S633, staged4357252S635, staged4357252S761, staged4357252S763, staged4357252S819, staged4357252S826, staged4357252S827, staged4357252S883, staged4357252S887]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+def completed0 := stageBatch [
+  ⟨4357252,1011,24,0x658ce65c56660916509031e95a501b1a0bd00c3f3186ca4c360102c00025,0x63c18c363458a363858b153c94e353c534162524443e70f2e9811d904e514d34c894b3a01126792410f3,15,[[0], [0], [0], [0]],0⟩,
+  ⟨4357252,507,16,0x440d0202199e66996644282e669040883101000,0x809200c841260443cd4d352cd4e3624dc98630d8a38432088a012490,15,[[0], [0], [0], [0]],0⟩,
+  ⟨4357252,511,16,0x2150a2f0190359a0b80804431058214102200004,0x74918937119c2580318c3726210480920888112604628e10c9242804,7,[[0], [0], [0]],0⟩,
+  ⟨4357252,633,24,0x14a6911c5b00da00485a6106367d9e20881674bd3126807c8f6700066c6a,0x4d25e445e61a2c98116296915a4c58b526d4ca1cd049b9267b010f2e43ce4444e7134d88324907251269,63,[[0], [0], [0], [0], [0], [0]],0⟩,
+  ⟨4357252,635,16,0x9c5a2682700366f0466e9b66c05a6b684210026a,0x630e08458a600680318938092014592a00581118a388326049242c04,30,[[0], [0], [0], [0], [0]],0⟩,
+  ⟨4357252,761,24,0x18272699a50bda40b46a68c4611cbd66d9d1484d2081f678c83119c18c00,0x6e220c04a714d36e414b35e3126943c57945e60f2e7252c044d2516d49b939c734132a43ce20c49b6490,31,[[0], [0], [0], [0], [0]],0⟩,
+  ⟨4357252,763,24,0x9e98060da39e5a79e2779da75691a500c63688829d0819cc52321a1000c4,0x628564e43c90f1538907353858a3624d8c352cd4d3981126d821126e7251267538d3494caa20c92410f3,15,[[0], [0], [0], [0]],0⟩,
+  ⟨4357252,819,32,0x24a7c241aa050746a47a0a0e8159a8244e9654320dcaa1e48c440ea0da7b0942c298511d47b26d4d,0x41cde84538db069092481498d59c7252504628db1462c620662c939c589da9466517265c8a19052cd43343cd2678c1132e8245794789a890,6,[[0], [0], [0], [0], [0], [0]],0⟩,
+  ⟨4357252,826,24,0xa20a90f687a1a8544284a0e82a06809fe7e3b07a1456e9f41a29d5032032,0x647189c64b170a5c397265c8978c5e517185e6171c5cb17285a7159c4cb9cb049ba4247c228904ca939c,63,[[0], [0], [0], [0], [0], [0]],0⟩,
+  ⟨4357252,827,16,0x1850b1fc192b408035101f8940cc21068a700004,0x7641e067a41c2572621048031722762200572466049091f089242804,30,[[0], [0], [0], [0], [0]],0⟩,
+  ⟨4357252,883,16,0x643f42c5c130851006e020480e82106c1400004,0x7095d907819cd07815d247249cc18411ca2724660491124249242804,30,[[0], [0], [0], [0], [0]],0⟩,
+  ⟨4357252,887,24,0xec0e0ac041a44f048570dc6b30a8a44689318953fcfd094140001b0b003,0x7119e0661968046199a266915467589d6473d3532a50b544e4e51d444c9934543ce4249242444499e604,15,[[0], [0], [0], [0]],0⟩,
+  ⟨4357252,1017,24,0x2b9ab14845698544585f1806a0bc2d118473159f010411347223c0019c1f,0x5d317184d25f804a7171c4671b846e212696e4178c5e517985c35328a011cd045b552d4d3649049b539c,15,[[0], [1, 512, 513, 514, 515], [0], [0]],0⟩,
+  ⟨4357252,1019,16,0x5c5991301638c1111078034a3021a73882101000,0x743189278160447a020247601cc08031ca084110737222604a012490,6,[[0], [1, 512, 513, 514, 515], [0]],0⟩,
+  ⟨4357252,895,24,0x3c050483e318e416c7101111a480e256910184f6b05a248690002b0f403,0x7491c256915b0c4e5131c68b194ca01142d4d25e0675112637815a2648b9a4c41cd866924186564b2604,7,[[0], [1, 512, 513, 514, 515], [0]],0⟩,
+  ⟨4357252,823,16,0x7940553d4e3a81b1d47426ca63a4e800c1453404,0x7451c25709a00586424448246481789a304881a5049812424a242804,65535,[[0],[0],[0],[0],[0]],0⟩,
+  ⟨4357252,830,16,0xf1e6544181b40f33c0e0a008034a700c1a54004,0x7831e247a11d0c7851d2470b1e0672521048031f089812424a242804,65535,[[0],[0],[0],[0],[0]],0⟩,
+  ⟨4357252,959,16,0xc8ec1ec7a2acaa3ac792a4580a0a800c1a00004,0x4e7169c5e5159c5e31a946a319946271e84725198c98124249242804,65535,[[0],[0],[0]],0⟩,
+  ⟨4357252,1015,16,0x143f0385c0180f1006e020480e80306c1400004,0x7095d907819cd07815d247249cc18411ca2724660491124249242804,65535,[[0],[0],[0]],0⟩,
+  ⟨4357252,1021,0,0,0x0,65535,[[0],[0],[0]],0⟩,
+  ⟨4357252,1023,0,0,0x0,65535,[[0],[0]],0⟩] (by
+  iterate 21 (apply stageStep Tiered.stage8 Tiered.known8 (by decide +kernel) (by
+    repeat' apply addMode (by decide +kernel)
+    rfl))
+  exact emptyStages)
 def extra0 := completed0.support
 private lemma extra0Proved : Bans extra0 := completed0.verified
-def completed1 := PackedSnapshot.SignedGroup.existing [staged4357252S889, staged4357252S891, staged4357252S893, staged4357252S955]
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 0 in
+def completed1 := stageBatch [
+  ⟨4357252,889,32,0x168710bc602c0241c82d118ae6ac5411c6a14a8d0d68ca2c04314996248b1349200c4123c0019c1f,0x693194c6e41b88559574554b578c5e5174c5c6171c5e612694d24e6e33cd8914cb28045c3562d543922745b50739811cd04d3649049b539c,6,[[0], [0], [0], [0], [0]],0⟩,
+  ⟨4357252,891,24,0x13c3b3040f308046a43543005a3c956b0680188ba383d148030006a32092,0x6899c46438dd243d36804498ccf35591c255435d4448b8f9c781522749a992c4d2660492412694ca9073,15,[[0], [0], [0], [0]],0⟩,
+  ⟨4357252,893,24,0x17cf02c03e1c45a1c8242642d4e0ae11854a4004314920008f00c4d19c1f,0x6e11b445595b0c6531a4c54b574558b578c6c5174c5e5171c41ba8045c35073924134d981116d49b539c,15,[[0], [0], [0], [0]],0⟩,
+  ⟨4357252,955,24,0x3d8a93acaa6b47a2acf73b07b305070cc5118435160521a81a4488c00032,0x666189c6a31a946a6159c5e317985a71794438d72c724532e7640cf37a1134949a642442cd726924139c,15,[[0], [0], [0], [0]],0⟩] (by
+  iterate 4 (apply stageStep Tiered.stage8 Tiered.known8 (by decide +kernel) (by
+    repeat' apply addMode (by decide +kernel)
+    rfl))
+  exact emptyStages)
 def extra1 := completed1.support
 private lemma extra1Proved : Bans extra1 := completed1.verified
 def known := ((Lower74Assembly.StageLedger7.known ++ extra0) ++ extra1)
